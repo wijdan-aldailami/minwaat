@@ -1,35 +1,401 @@
-const MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-3.8-flash';
+const MODEL = 'gemini-3.8-flash';
 const MAX_TEXT = 24000;
 const MIN_TEXT = 100;
+const MAX_OCR_PAGES_PER_REQUEST = 2;
+const MAX_IMAGE_BASE64 = 1100000;
 const recentRequests = new Map();
+
 function rateLimited(request) {
   const ip = request.headers.get('x-nf-client-connection-ip') || 'unknown';
   const now = Date.now();
   const windowMs = 10 * 60 * 1000;
   const current = (recentRequests.get(ip) || []).filter(time => now - time < windowMs);
-  if (current.length >= 8) return true;
-  current.push(now); recentRequests.set(ip, current);
+
+  if (current.length >= 30) return true;
+
+  current.push(now);
+  recentRequests.set(ip, current);
   return false;
 }
 
-const SYSTEM = `You are MINWAAT, an evidence-grounded instructional design engine. Convert the learner's supplied educational text into a concise, accurate, inclusive learning journey.
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function callGemini(body) {
+  let lastResult = {};
+  let lastStatus = 502;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': process.env.GEMINI_API_KEY
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(25000)
+        }
+      );
+
+      lastStatus = response.status;
+      lastResult = await response.json().catch(() => ({}));
+
+      if (response.ok) {
+        return {
+          ok: true,
+          status: response.status,
+          result: lastResult
+        };
+      }
+
+      const retryable = [429, 500, 502, 503, 504].includes(response.status);
+
+      if (!retryable || attempt === 1) break;
+
+      await wait(900);
+
+    } catch (error) {
+      lastResult = {
+        error: {
+          message: error?.name === 'TimeoutError'
+            ? 'Gemini request timed out.'
+            : (error?.message || 'Network request failed.')
+        }
+      };
+
+      lastStatus = 502;
+
+      if (attempt === 1) break;
+
+      await wait(700);
+    }
+  }
+
+  return {
+    ok: false,
+    status: lastStatus,
+    result: lastResult
+  };
+}
+
+function geminiError(result, status) {
+  const message =
+    result?.error?.message ||
+    `Gemini API request failed (${status}).`;
+
+  if (status === 429) {
+    return {
+      error: message,
+      code: 'AI_RATE_LIMIT',
+      retryable: true
+    };
+  }
+
+  if (status === 503 || status === 504) {
+    return {
+      error: message,
+      code: 'AI_TEMPORARILY_BUSY',
+      retryable: true
+    };
+  }
+
+  return {
+    error: message,
+    code: 'AI_PROVIDER_ERROR',
+    retryable: false
+  };
+}
+
+/* =====================================
+   MINWAAT DOCUMENT READER / OCR
+===================================== */
+
+const OCR_SYSTEM = `
+You are the document-reading component of MINWAAT.
+
+Read the supplied page images carefully.
+Pages may be Arabic, English, mixed-language,
+photographed, scanned, skewed, or contain tables and diagrams.
+
+For EACH supplied page:
+
+1. Transcribe all legible text that is NOT already
+included in the supplied native PDF text.
+
+2. Preserve the original language, spelling,
+numbers, dates, headings, paragraph order,
+table relationships, captions, labels and footnotes.
+
+3. If native PDF text is empty, transcribe
+all readable text visible on the page.
+
+4. Do not translate, summarize, correct,
+or silently normalize the source text.
+
+5. For tables, preserve the relationship
+between headings and values.
+
+6. For maps, figures, diagrams and illustrations,
+write a concise visualNotes description limited
+to what is visibly present and its visible labels.
+
+7. Do not infer facts that are not shown.
+
+8. If a word or number is unreadable,
+mark it [غير مقروء] / [illegible].
+Never guess.
+
+9. Do not repeat text already provided
+as native PDF text.
+
+Return VALID JSON ONLY in this shape:
+
+{
+  "pages": [
+    {
+      "page": 1,
+      "additionalText": "...",
+      "visualNotes": "..."
+    }
+  ]
+}
+
+Return one result for every supplied page,
+preserving its page number.
+
+If there is no additional text or meaningful
+visual content, use an empty string.
+`;
+
+async function extractPageImages(input) {
+
+  if (input.consent !== true) {
+    return json({
+      error: 'Consent is required before document processing.'
+    }, 400);
+  }
+
+  if (
+    !Array.isArray(input.pages) ||
+    input.pages.length < 1 ||
+    input.pages.length > MAX_OCR_PAGES_PER_REQUEST
+  ) {
+    return json({
+      error: `Send between 1 and ${MAX_OCR_PAGES_PER_REQUEST} PDF pages per extraction request.`
+    }, 400);
+  }
+
+  const pages = [];
+  const seen = new Set();
+
+  for (const item of input.pages) {
+
+    const page = Number(item?.page);
+
+    const imageBase64 =
+      typeof item?.imageBase64 === 'string'
+        ? item.imageBase64
+        : '';
+
+    const nativeText =
+      typeof item?.nativeText === 'string'
+        ? item.nativeText.slice(0, 5000)
+        : '';
+
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      seen.has(page)
+    ) {
+      return json({
+        error: 'Invalid or duplicate page number in OCR request.'
+      }, 400);
+    }
+
+    if (
+      !imageBase64 ||
+      imageBase64.length > MAX_IMAGE_BASE64 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)
+    ) {
+      return json({
+        error: `The image for page ${page} is missing or too large.`
+      }, 413);
+    }
+
+    seen.add(page);
+
+    pages.push({
+      page,
+      imageBase64,
+      nativeText
+    });
+  }
+
+  const parts = [{
+    text: OCR_SYSTEM +
+      '\n\nRead these pages in the supplied order. Keep all page numbers exactly as provided.'
+  }];
+
+  for (const item of pages) {
+
+    parts.push({
+      text:
+        `\n\nPAGE NUMBER: ${item.page}\n` +
+        `NATIVE PDF TEXT (do not repeat it):\n` +
+        `${item.nativeText || '[No selectable text was extracted from this page.]'}`
+    });
+
+    parts.push({
+      inline_data: {
+        mime_type: 'image/jpeg',
+        data: item.imageBase64
+      }
+    });
+  }
+
+  const call = await callGemini({
+    contents: [{
+      role: 'user',
+      parts
+    }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.1,
+      maxOutputTokens: 6500
+    }
+  });
+
+  if (!call.ok) {
+    const err = geminiError(call.result, call.status);
+
+    return json(
+      err,
+      call.status === 429 ? 429 :
+      call.status === 503 || call.status === 504 ? 503 :
+      502
+    );
+  }
+
+  let output = call.result?.candidates?.[0]?.content?.parts
+    ?.map(part => part.text || '')
+    .join('')
+    .trim();
+
+  if (!output) {
+    return json({
+      error: 'The document reader returned an empty result. Please retry.'
+    }, 502);
+  }
+
+  output = output
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
+
+  let parsed;
+
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    return json({
+      error: 'The document reader returned an invalid structured response.'
+    }, 502);
+  }
+
+  if (!Array.isArray(parsed.pages)) {
+    return json({
+      error: 'The document reader did not return page-by-page content.'
+    }, 502);
+  }
+
+  const normalized = parsed.pages.map(item => ({
+    page: Number(item.page),
+
+    additionalText:
+      typeof item.additionalText === 'string'
+        ? item.additionalText.slice(0, 12000)
+        : '',
+
+    visualNotes:
+      typeof item.visualNotes === 'string'
+        ? item.visualNotes.slice(0, 3000)
+        : ''
+
+  })).filter(item => seen.has(item.page));
+
+  for (const page of pages) {
+
+    if (!normalized.some(item => item.page === page.page)) {
+      normalized.push({
+        page: page.page,
+        additionalText: '',
+        visualNotes: ''
+      });
+    }
+  }
+
+  normalized.sort((a, b) => a.page - b.page);
+
+  return json({
+    pages: normalized,
+    model: MODEL
+  });
+}
+
+/* =====================================
+   MINWAAT LEARNING ENGINE
+===================================== */
+
+const SYSTEM = `
+You are MINWAAT, an evidence-grounded instructional
+design engine.
+
+Convert the learner's supplied educational source
+into a concise, accurate, inclusive learning journey.
 
 NON-NEGOTIABLE RULES:
-- Use ONLY information supported by the supplied text. Do not fill gaps with outside facts. If the source does not say something, state that it is not specified.
-- Do not invent dates, people, quotes, dialogue, causes, locations, map coordinates, troop movements, scientific values, or historical details.
-- The source may include markers such as [صفحة 4]. Attach those page numbers to the sections, scenes and quiz questions they support. Never invent page numbers.
-- For every section and scene provide a short exact source excerpt in evidence. If no exact excerpt can be found, explicitly say that no exact excerpt was available and use an empty pages array.
-- Distinguish source facts from visual reconstruction. Visual directions are staging instructions, not factual additions.
-- For Islamic/religious content, never depict prophets or revered religious figures and never invent dialogue attributed to historical/religious people. Use environments, manuscripts, maps, symbolic shapes, architecture, light and shadow. No faces or facial features.
-- No graphic violence. Battles are explained using maps, terrain, neutral labels and abstract movement markers.
-- Use inclusive, gender-neutral language. Do not assume learner age, gender, grade, country or ability.
-- Select a recommended primary mode: read, visual, or video. The learner can still switch between all modes.
-- Create 4 to 6 sections, 3 to 5 video scenes, and exactly 5 quiz questions. Each question must have 4 options and one correct answer.
-- A visualType must be one of: earth, map, battle-map, timeline, documentary, environment, symbolic, diagram. Choose according to source type.
-- Keep narration suitable for a short educational video. Total narration across all scenes should remain under about 1,400 Arabic/English characters.
-- Return JSON only. No markdown or text outside JSON.
+
+- Use ONLY information supported by the supplied source.
+- Do not invent dates, people, quotes, dialogue,
+  causes, locations, map coordinates or scientific facts.
+- Preserve source page numbers.
+- Every section and scene must provide source evidence.
+- Distinguish source facts from visual reconstruction.
+- Content marked as a visual observation is NOT
+  a verbatim source quotation.
+- For Islamic and religious subjects, never depict
+  prophets or revered religious figures.
+- Never invent dialogue attributed to historical people.
+- No graphic violence.
+- Battles are explained using maps, terrain,
+  neutral labels and abstract movement markers.
+- Use inclusive, gender-neutral language.
+- Do not assume learner age, gender or grade.
+- Create 4 to 6 sections.
+- Create 3 to 5 video scenes.
+- Create exactly 5 quiz questions.
+- Every quiz question must have 4 options
+  and one correct answer.
+- Visual type must be one of:
+  earth, map, battle-map, timeline,
+  documentary, environment, symbolic, diagram.
+- Narration must be concise and source-grounded.
+- Return JSON only.
 
 JSON SHAPE:
+
 {
  "title":"...",
  "subject":"...",
@@ -37,64 +403,254 @@ JSON SHAPE:
  "overview":"...",
  "recommendation":"read|visual|video",
  "visualType":"earth|map|battle-map|timeline|documentary|environment|symbolic|diagram",
- "sections":[{"title":"...","explanation":"...","bullets":["..."],"evidence":"short exact quote or evidence unavailable","pages":[1]}],
- "scenes":[{"title":"...","narration":"narrator script, source-grounded","visualDescription":"detailed cinematic educational art direction without faces","visualType":"map|battle-map|timeline|documentary|environment|symbolic|diagram|earth","sourceEvidence":"short exact excerpt or unavailable","pages":[1]}],
- "quiz":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"concept":"...","explanation":"...","pages":[1]}]
+
+ "sections":[
+  {
+   "title":"...",
+   "explanation":"...",
+   "bullets":["..."],
+   "evidence":"short exact quote",
+   "pages":[1]
+  }
+ ],
+
+ "scenes":[
+  {
+   "title":"...",
+   "narration":"...",
+   "visualDescription":"...",
+   "visualType":"map|battle-map|timeline|documentary|environment|symbolic|diagram|earth",
+   "sourceEvidence":"...",
+   "pages":[1]
+  }
+ ],
+
+ "quiz":[
+  {
+   "question":"...",
+   "options":["...","...","...","..."],
+   "correctIndex":0,
+   "concept":"...",
+   "explanation":"...",
+   "pages":[1]
+  }
+ ]
 }
 
-If the source is too short for a reliable quiz or contains ambiguous claims, state this in overview and do not invent unsupported details. Keep all generated output in the requested learning language.`;
+If the source is too short for a reliable quiz,
+state this in overview.
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-}
+Do not invent unsupported details.
+Keep all generated output in the requested language.
+`;
 
-export default async (request) => {
-  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-  if (rateLimited(request)) return json({ error: 'Rate limit reached. Please wait a few minutes.' }, 429);
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return json({ error: 'AI_NOT_CONFIGURED' }, 503);
-  let input;
-  try { input = await request.json(); } catch { return json({ error: 'Invalid request body.' }, 400); }
+async function createLearningJourney(input) {
 
-  if (input.consent !== true) return json({ error: 'Consent is required before source processing.' }, 400);
-  const text = typeof input.text === 'string' ? input.text.trim() : '';
-  const language = input.language === 'en' ? 'English' : 'Arabic';
-  const sourceName = typeof input.sourceName === 'string' ? input.sourceName.slice(0, 180) : 'User source';
-  const sourceType = ['pdf', 'text', 'url'].includes(input.sourceType) ? input.sourceType : 'text';
-  if (text.length < MIN_TEXT) return json({ error: 'Please provide at least 100 characters of readable source text.' }, 400);
-  if (text.length > MAX_TEXT) return json({ error: `Maximum source length is ${MAX_TEXT} characters.` }, 413);
+  if (input.consent !== true) {
+    return json({
+      error: 'Consent is required before source processing.'
+    }, 400);
+  }
 
-  const prompt = `Create a MINWAAT learning journey in ${language}.\nSOURCE NAME: ${sourceName}\nSOURCE TYPE: ${sourceType}\nLEARNER PROFILE: unspecified; keep the language inclusive and accessible.\n\nSOURCE TEXT START\n${text}\nSOURCE TEXT END\n\nReturn the required JSON only. Preserve [صفحة N] or [Page N] markers as source page references. Do not state that you opened a URL; only the transcript/text is provided.`;
+  const text =
+    typeof input.text === 'string'
+      ? input.text.trim()
+      : '';
+
+  const language =
+    input.language === 'en'
+      ? 'English'
+      : 'Arabic';
+
+  const sourceName =
+    typeof input.sourceName === 'string'
+      ? input.sourceName.slice(0, 180)
+      : 'User source';
+
+  const sourceType =
+    ['pdf', 'text', 'url'].includes(input.sourceType)
+      ? input.sourceType
+      : 'text';
+
+  if (text.length < MIN_TEXT) {
+    return json({
+      error: 'Please provide at least 100 characters of readable source text.'
+    }, 400);
+  }
+
+  if (text.length > MAX_TEXT) {
+    return json({
+      error: `Maximum source length is ${MAX_TEXT} characters.`
+    }, 413);
+  }
+
+  const prompt = `
+Create a MINWAAT learning journey in ${language}.
+
+SOURCE NAME:
+${sourceName}
+
+SOURCE TYPE:
+${sourceType}
+
+LEARNER PROFILE:
+Unspecified. Keep the language inclusive and accessible.
+
+SOURCE TEXT START
+
+${text}
+
+SOURCE TEXT END
+
+Return the required JSON only.
+
+Preserve [صفحة N] or [Page N] markers.
+
+Treat visual observations as helpful page context,
+not verbatim quotations.
+
+Do not state that you opened a URL.
+Only the supplied transcript/text is provided.
+`;
+
+  const call = await callGemini({
+
+    systemInstruction: {
+      parts: [{
+        text: SYSTEM
+      }]
+    },
+
+    contents: [{
+      role: 'user',
+      parts: [{
+        text: prompt
+      }]
+    }],
+
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.2,
+      maxOutputTokens: 7000
+    }
+
+  });
+
+  if (!call.ok) {
+
+    const err = geminiError(call.result, call.status);
+
+    return json(
+      err,
+      call.status === 429 ? 429 :
+      call.status === 503 || call.status === 504 ? 503 :
+      502
+    );
+  }
+
+  let output = call.result?.candidates?.[0]?.content?.parts
+    ?.map(part => part.text || '')
+    .join('')
+    .trim();
+
+  if (!output) {
+    return json({
+      error: 'The model returned an empty response. Please retry.'
+    }, 502);
+  }
+
+  output = output
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
+
+  let course;
 
   try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 7000 }
-      })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const status = response.status === 429 ? 429 : 502;
-      return json({ error: status === 429 ? 'AI_QUOTA_EXCEEDED' : (result?.error?.message || 'AI provider request failed.') }, status);
-    }
-    let output = result?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
-    if (!output) return json({ error: 'The model returned an empty response.' }, 502);
-    output = output.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
-    let course;
-    try { course = JSON.parse(output); } catch { return json({ error: 'The model returned invalid JSON. Please retry with a shorter source.' }, 502); }
-    if (!Array.isArray(course.sections) || !Array.isArray(course.scenes) || !Array.isArray(course.quiz)) return json({ error: 'The learning journey is incomplete. Please retry.' }, 502);
-    course.sections = course.sections.slice(0, 6);
-    course.scenes = course.scenes.slice(0, 5);
-    course.quiz = course.quiz.slice(0, 8);
-    if (!['read', 'visual', 'video'].includes(course.recommendation)) course.recommendation = 'read';
-    if (!['earth', 'map', 'battle-map', 'timeline', 'documentary', 'environment', 'symbolic', 'diagram'].includes(course.visualType)) course.visualType = 'diagram';
-    return json({ course, model: MODEL });
-  } catch (error) {
-    console.error('MINWAAT analyze failed:', error?.message || error);
-    return json({ error: 'Could not reach the AI provider. Please try again.' }, 502);
+    course = JSON.parse(output);
+  } catch {
+    return json({
+      error: 'The model returned invalid JSON. Please retry with a shorter source.'
+    }, 502);
   }
+
+  if (
+    !course ||
+    !Array.isArray(course.sections) ||
+    !Array.isArray(course.scenes) ||
+    !Array.isArray(course.quiz)
+  ) {
+    return json({
+      error: 'The learning journey is incomplete. Please retry.'
+    }, 502);
+  }
+
+  course.sections = course.sections.slice(0, 6);
+  course.scenes = course.scenes.slice(0, 5);
+  course.quiz = course.quiz.slice(0, 5);
+
+  if (!['read', 'visual', 'video'].includes(course.recommendation)) {
+    course.recommendation = 'read';
+  }
+
+  if (![
+    'earth',
+    'map',
+    'battle-map',
+    'timeline',
+    'documentary',
+    'environment',
+    'symbolic',
+    'diagram'
+  ].includes(course.visualType)) {
+    course.visualType = 'diagram';
+  }
+
+  return json({
+    course,
+    model: MODEL
+  });
+}
+
+/* =====================================
+   NETLIFY FUNCTION ENTRY
+===================================== */
+
+export default async (request) => {
+
+  if (request.method !== 'POST') {
+    return json({
+      error: 'Method not allowed.'
+    }, 405);
+  }
+
+  if (rateLimited(request)) {
+    return json({
+      error: 'Request limit reached. Please wait a few minutes before trying again.'
+    }, 429);
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    return json({
+      error: 'AI_NOT_CONFIGURED'
+    }, 503);
+  }
+
+  let input;
+
+  try {
+    input = await request.json();
+  } catch {
+    return json({
+      error: 'Invalid request body.'
+    }, 400);
+  }
+
+  if (input.action === 'extract') {
+    return extractPageImages(input);
+  }
+
+  return createLearningJourney(input);
 };
