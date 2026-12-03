@@ -1,0 +1,28 @@
+{
+  "name": "مِنْواة | MINWAAT",
+  "short_name": "مِنْواة",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f7f5ef",
+  "theme_color": "#5a1a21",
+  "lang": "ar",
+  "dir": "rtl",
+  "description": "من مصدرك، إلى تجربة تُفهم.",
+  "icons": [
+    {
+      "src": "/assets/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

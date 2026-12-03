@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#5a1a21">
+  <meta name="description" content="مِنْواة — من مصدرك، إلى تجربة تُفهم. حوّل مصادرك التعليمية إلى تجارب متعددة الوسائط." />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="مِنْواة">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/app-icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/app-icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <title>مِنْواة | MINWAAT</title>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#home" data-view="home" aria-label="مِنْواة home">
+      <span class="brand-icon"><img src="assets/minwaat-symbol.png" alt="شعار مِنْواة"></span>
+      <span class="brand-name"><strong>مِنْواة</strong><b>MINWAAT</b><small data-i18n="tagline">من مصدرك، إلى تجربة تُفهم.</small></span>
+    </a>
+    <div class="sidebar-label" data-i18n="workspace">مساحة العمل</div>
+    <nav class="side-nav" aria-label="التنقل الرئيسي">
+      <button class="nav-item active" data-nav="home" type="button"><span class="nav-ico">⌂</span><span data-i18n="navHome">الرئيسية</span></button>
+      <button class="nav-item" data-nav="journey" type="button" disabled><span class="nav-ico">◈</span><span data-i18n="navLearning">رحلة التعلّم</span></button>
+      <button class="nav-item" data-nav="library" type="button"><span class="nav-ico">▤</span><span data-i18n="navLibrary">رحلاتي المحفوظة</span></button>
+      <button class="nav-item" data-nav="about" type="button"><span class="nav-ico">ⓘ</span><span data-i18n="navAbout">عن مِنْواة</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-motto"><span class="motto-star">✳</span><p data-i18n="sidebarMotto">كل مصدر يحمل عالماً. افتح بابه بطريقتك.</p></div>
+      <div class="sidebar-foot"><span>MINWAAT · 2026</span><span class="online-mark"><i></i><span data-i18n="guestMode">وضع الزائر</span></span></div>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="mobile-brand"><span class="brand-icon"><img src="assets/minwaat-symbol.png" alt=""></span><span><strong>مِنْواة</strong><small>MINWAAT</small></span></div>
+      <div class="topbar-context"><span class="top-kicker" data-i18n="topKicker">استوديو المعرفة التفاعلي</span><span class="top-context" id="topContext" data-i18n="topHome">ابدأ رحلة جديدة</span></div>
+      <div class="top-actions">
+        <button id="languageToggle" class="language-btn" type="button" aria-label="Change language">EN <span>↗</span></button>
+        <button id="installButton" class="install-btn" type="button"><span>＋</span><span data-i18n="install">تثبيت التطبيق</span></button>
+        <button id="guestButton" class="guest-button" type="button"><span class="guest-avatar">ز</span><span data-i18n="guestMode">وضع الزائر</span></button>
+      </div>
+    </header>
+
+    <section class="screen active" id="homeScreen">
+      <section class="hero-panel">
+        <div class="hero-copy">
+          <span class="eyebrow"><i></i><span data-i18n="heroEyebrow">تعلّم يتشكل حول ما تريد فهمه</span></span>
+          <h1 data-i18n-html="heroTitle">لا تكتفِ بقراءة المعرفة.<br><em>ادخل إلى عالمها.</em></h1>
+          <p data-i18n="heroText">أضف كتاباً أو درساً أو مصدراً، ودع مِنْواة يحوّله إلى شرح مكتوب وصور ومجسمات ومشاهد فيديو تعليمية بصوت يشرح ما تراه.</p>
+          <div class="hero-chips"><span>01 <b data-i18n="chipSource">مصدرُك</b></span><span>02 <b data-i18n="chipMethod">طريقة تناسبه</b></span><span>03 <b data-i18n="chipUnderstand">فهمٌ يمكن قياسه</b></span></div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hero-orbit orbit-a"></div><div class="hero-orbit orbit-b"></div><div class="hero-orbit orbit-c"></div>
+          <div class="hero-emblem"><img src="assets/minwaat-symbol.png" alt=""></div>
+          <span class="orbit-tag tag-a">SOURCE</span><span class="orbit-tag tag-b">VISUAL</span><span class="orbit-tag tag-c">INSIGHT</span>
+          <span class="hero-index">M / 001</span>
+        </div>
+      </section>
+
+      <section class="source-workbench" aria-labelledby="sourceTitle">
+        <div class="workbench-head">
+          <div><span class="section-eyebrow" data-i18n="startHere">ابدأ من هنا</span><h2 id="sourceTitle" data-i18n="sourceTitle">ما الذي تريد أن تفهمه؟</h2><p data-i18n="sourceSub">اختر مصدراً واحداً. يتولى مِنْواة تنظيم بقية الرحلة.</p></div>
+          <div class="step-stamp"><b>01</b><span data-i18n="sourceStep">إضافة المصدر</span></div>
+        </div>
+        <div class="source-tabs" role="tablist">
+          <button class="source-tab selected" type="button" data-source="pdf"><span>▤</span><b data-i18n="tabPdf">ملف PDF</b></button>
+          <button class="source-tab" type="button" data-source="text"><span>T</span><b data-i18n="tabText">نص أو درس</b></button>
+          <button class="source-tab" type="button" data-source="url"><span>↗</span><b data-i18n="tabUrl">رابط تعليمي</b></button>
+        </div>
+        <div class="source-panel active" id="panelPdf">
+          <label class="drop-area" id="dropArea" for="pdfInput">
+            <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
+            <span class="upload-icon"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13A1.5 1.5 0 0 0 20 18.5v-2"/></svg></span>
+            <strong data-i18n="dropTitle">اسحب ملف المنهج هنا أو اختره</strong>
+            <small data-i18n="dropNote">PDF نصّي حتى 8 ميغابايت · استخراج النص يتم قبل التحليل</small>
+            <span class="browse-pill" data-i18n="browseFile">اختيار ملف</span>
+          </label>
+          <div class="file-row" id="fileRow" hidden><span class="pdf-badge">PDF</span><span id="fileName">document.pdf</span><button id="removeFile" type="button" aria-label="Remove file">×</button></div>
+          <div class="source-status" id="pdfStatus" role="status"></div>
+        </div>
+        <div class="source-panel" id="panelText">
+          <label class="input-label" for="sourceText" data-i18n="pasteText">الصق نص الدرس أو محتوى المصدر</label>
+          <textarea id="sourceText" maxlength="24000" placeholder="الصق هنا نصاً تعليمياً أو فصلاً من كتاب…"></textarea>
+          <div class="textarea-foot"><span data-i18n="textLimitNote">حتى 24,000 حرف في النسخة الحالية.</span><span id="charCount">0 / 24,000</span></div>
+        </div>
+        <div class="source-panel" id="panelUrl">
+          <label class="input-label" for="sourceUrl" data-i18n="sourceLink">رابط الفيديو أو الصفحة التعليمية</label>
+          <input class="url-field" type="url" id="sourceUrl" placeholder="https://…">
+          <label class="input-label transcript-label" for="sourceTranscript" data-i18n="transcriptLabel">النص المصاحب أو تفريغ الفيديو</label>
+          <textarea id="sourceTranscript" class="short-textarea" maxlength="24000" placeholder="ألصق تفريغ الفيديو أو نص الصفحة هنا…"></textarea>
+          <p class="small-note" data-i18n="urlExplain">لا يقرأ مِنْواة رابط يوتيوب تلقائياً في هذه النسخة؛ أرفق التفريغ النصي حتى لا نخترع محتوى لم نتمكن من الوصول إليه.</p>
+        </div>
+        <div class="workbench-controls">
+          <div class="language-select"><span data-i18n="learnLanguage">لغة التعلّم</span><div class="segmented"><button class="active" type="button" data-language="ar">العربية</button><button type="button" data-language="en">English</button></div></div>
+          <button class="create-button" id="createJourney" type="button"><span data-i18n="createJourney">حوّل مصدري إلى تجربة</span><b>↗</b></button>
+        </div>
+        <label class="consent-line"><input type="checkbox" id="aiConsent"><span data-i18n="consentText">أوافق على إرسال النص إلى Gemini لتحليله وتوليد الصوت. في الخطة المجانية قد تُستخدم المدخلات لتحسين خدمات Google؛ لن أرفع معلومات سرية أو شخصية.</span></label>
+        <div class="workbench-foot"><span><i></i><span data-i18n="noAccount">لا يلزم إنشاء حساب.</span></span><span data-i18n="oneSource">مصدر واحد في كل رحلة</span></div>
+        <p class="form-message" id="formMessage" role="alert"></p>
+      </section>
+
+      <section class="discover-row">
+        <div class="discover-copy"><span class="section-eyebrow" data-i18n="discover">اكتشف مِنْواة</span><h2 data-i18n="demoHeading">جرّب رحلة تعليمية جاهزة</h2><p data-i18n="demoText">استكشف كيف يجمع مِنْواة بين الشرح المكتوب والمجسم العلمي والفيديو المروي والاختبار.</p><button class="subtle-link" id="openDemo" type="button"><span data-i18n="tryDemo">ابدأ التجربة التفاعلية</span><b>←</b></button></div>
+        <button class="demo-tile" id="demoTile" type="button"><span class="demo-globe" aria-hidden="true"><i></i><b></b><em></em></span><span class="demo-tile-meta"><small data-i18n="scienceDemo">تجربة علوم الأرض</small><strong data-i18n="earthDemo">رحلة إلى باطن الأرض</strong></span><span class="tile-arrow">↗</span></button>
+      </section>
+      <footer class="main-footer"><span>مِنْواة · MINWAAT</span><span data-i18n="footerTagline">من مصدرك، إلى تجربة تُفهم.</span><span>© 2026</span></footer>
+    </section>
+
+    <section class="screen" id="journeyScreen">
+      <div class="journey-top"><button class="back-button" id="backHome" type="button">← <span data-i18n="backHome">العودة إلى الاستوديو</span></button><div class="journey-source-title"><span class="journey-dot"></span><span id="journeySource">مصدر الدرس</span></div><span class="journey-language" id="journeyLanguage">العربية</span></div>
+      <div class="journey-heading"><div><span class="section-eyebrow" data-i18n="journeyLabel">رحلة التعلّم</span><h1 id="lessonTitle">عنوان الدرس</h1><p id="lessonOverview"></p></div><div class="mastery-widget"><small data-i18n="mastery">مؤشر الإتقان</small><strong id="masteryValue">—</strong><div class="mastery-track"><i id="masteryBar"></i></div></div></div>
+      <div class="journey-grid">
+        <aside class="lesson-rail"><div class="rail-head"><b data-i18n="lessonMap">محطات الدرس</b><small id="sectionCount">01 / 04</small></div><div id="sectionList" class="section-list"></div><div class="rail-source"><span>▤</span><div><small data-i18n="sourceUsed">المصدر المستخدم</small><b id="railSourceName">ملف الدرس</b><small id="railPageCount"></small></div></div></aside>
+        <section class="learning-panel">
+          <div class="learning-toolbar"><div class="current-topic"><i></i><span data-i18n="learningRoom">مساحة التعلّم</span><b>/</b><strong id="currentTopic">المفهوم الرئيسي</strong></div><div class="mode-tabs" id="modeTabs"><button class="active" data-mode="read" type="button"><span>¶</span><b data-i18n="modeRead">اقرأ</b></button><button data-mode="visual" type="button"><span>◈</span><b data-i18n="modeVisual">استكشف</b></button><button data-mode="video" type="button"><span>▷</span><b data-i18n="modeVideo">شاهد الفيديو</b></button><button data-mode="quiz" type="button"><span>✳</span><b data-i18n="modeQuiz">اختبر</b></button></div></div>
+          <div class="learning-content" id="learningContent"></div>
+        </section>
+      </div>
+      <div class="journey-bottom"><span data-i18n="journeyFoot">كل شرح يستند إلى المصدر، وكل اختبار يقيس مفهوماً محدداً.</span><button id="continueJourney" type="button"><span data-i18n="nextMode">الانتقال إلى الخطوة التالية</span><b>←</b></button></div>
+    </section>
+
+    <section class="screen" id="libraryScreen">
+      <div class="page-heading"><span class="section-eyebrow" data-i18n="libraryLabel">مكتبتك</span><h1 data-i18n="libraryTitle">رحلات التعلّم المحفوظة</h1><p data-i18n="libraryText">تُحفظ الرحلات على هذا الجهاز في هذه النسخة دون إنشاء حساب.</p></div>
+      <div id="savedJourneys" class="saved-grid"></div>
+      <button class="create-button compact" id="newFromLibrary" type="button"><span data-i18n="newJourney">إنشاء رحلة جديدة</span><b>↗</b></button>
+    </section>
+
+    <section class="screen" id="aboutScreen">
+      <div class="about-layout"><div><span class="section-eyebrow">MINWAAT / ABOUT</span><h1 data-i18n="aboutTitle">من مصدرك، إلى تجربة تُفهم.</h1><p data-i18n="aboutBody">مِنْواة مساحة تعلّم تحول المصدر الذي تختاره إلى طرق متعددة للفهم: شرح مكتوب، صور ومجسمات توضيحية، خرائط، وفيديوهات تعليمية مروية. بعد ذلك تقيس ما فهمته وتساعدك على مراجعة ما يحتاج إلى توضيح.</p><div class="about-pill-row"><span>AR / EN</span><span>PDF / TEXT / LINK</span><span>READ / EXPLORE / WATCH / TEST</span></div></div><div class="about-logo"><img src="assets/minwaat-symbol.png" alt="شعار مِنْواة"><strong>مِنْواة</strong><b>MINWAAT</b><small data-i18n="tagline">من مصدرك، إلى تجربة تُفهم.</small></div></div>
+      <div class="about-notes"><article><h3 data-i18n="accuracyTitle">الدقة والمصادر</h3><p data-i18n="accuracyBody">يربط مِنْواة الشرح بالمقتطفات المتاحة من المصدر. وقد يخطئ نموذج الذكاء الاصطناعي؛ راجع المراجع ولا تعتمد على مشهد توضيحي بوصفه توثيقاً تاريخياً.</p></article><article><h3 data-i18n="privacyTitle">الخصوصية</h3><p data-i18n="privacyBody">لا يتطلب النموذج حساباً. عند طلب التحليل أو توليد الصوت، يُرسل النص إلى مزود الذكاء الاصطناعي الذي أعدّه مالك التطبيق. لا ترفع معلومات سرية أو بيانات شخصية.</p></article><article><h3 data-i18n="videoTitle">الفيديو التعليمي</h3><p data-i18n="videoBody">ينشئ مِنْواة مقطعاً تعليمياً من مشاهد مرسومة ومتحركة في المتصفح، مع مسار صوتي مولّد. صيغة التصدير تعتمد على دعم المتصفح؛ غالباً WebM في Chrome.</p></article></div>
+    </section>
+
+    <nav class="mobile-nav" aria-label="التنقل"><button class="active" data-nav="home" type="button"><span>⌂</span><b data-i18n="navHome">الرئيسية</b></button><button data-nav="journey" type="button" disabled><span>◈</span><b data-i18n="navLearning">التعلّم</b></button><button data-nav="library" type="button"><span>▤</span><b data-i18n="navLibraryShort">رحلاتي</b></button><button data-nav="about" type="button"><span>ⓘ</span><b data-i18n="navAbout">عن مِنْواة</b></button></nav>
+  </main>
+</div>
+
+<div class="busy-overlay" id="busyOverlay" hidden><div class="busy-orbit"><i></i><b></b><em></em></div><span data-i18n="busyKicker">مِنْواة يجهّز رحلتك</span><strong id="busyTitle" data-i18n="busyTitle">نقرأ المصدر ونرسم خريطة المعرفة…</strong><p id="busyText" data-i18n="busyText">نستخرج المفاهيم، ونخطط أسلوب العرض، ونجهز أسئلة تقيس الفهم.</p></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
