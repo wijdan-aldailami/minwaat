@@ -1,89 +1,277 @@
-const TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts';
-const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-3.8-flash';
+const TTS_MODEL =
+  process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+
+const TEXT_MODEL =
+  process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash";
+
 const recentRequests = new Map();
-function rateLimited(request) {
-  const ip = request.headers.get('x-nf-client-connection-ip') || 'unknown';
-  const now = Date.now(); const windowMs = 10 * 60 * 1000;
-  const current = (recentRequests.get(ip) || []).filter(time => now - time < windowMs);
-  if (current.length >= 8) return true; current.push(now); recentRequests.set(ip, current); return false;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
+  });
 }
 
-async function translateNarration(text, sourceLanguage, targetLanguage, apiKey) {
-  if (sourceLanguage === targetLanguage) return text;
-  const targetName = targetLanguage === 'en' ? 'English' : 'Modern Standard Arabic';
-  const sourceName = sourceLanguage === 'en' ? 'English' : 'Arabic';
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: `Translate the supplied educational narration from ${sourceName} into natural, clear ${targetName}. Preserve every factual detail, name, date, and sequence. Do not add, remove, summarize, or explain anything. Return only the translated narration text, with no labels or quotation marks.` }] },
-      contents: [{ role: 'user', parts: [{ text }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
-    })
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result?.error?.message || 'Narration translation failed.');
-  const translated = result?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
-  if (!translated) throw new Error('The translation service returned empty text.');
+function rateLimited(request) {
+  const ip =
+    request.headers.get("x-nf-client-connection-ip") || "unknown";
+
+  const now = Date.now();
+  const windowMs = 600000;
+
+  const current = (recentRequests.get(ip) || [])
+    .filter(time => now - time < windowMs);
+
+  if (current.length >= 8) return true;
+
+  current.push(now);
+  recentRequests.set(ip, current);
+
+  return false;
+}
+
+async function translateText(text, source, target, key) {
+  if (source === target) return text;
+
+  const targetName = target === "en"
+    ? "English"
+    : "Modern Standard Arabic";
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text: `Translate this educational narration into ${targetName}.
+Preserve all names, dates, facts and meaning.
+Return only the translation.`
+          }]
+        },
+        contents: [{
+          role: "user",
+          parts: [{ text }]
+        }],
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 1400
+        }
+      })
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      result.error?.message || "Translation failed."
+    );
+  }
+
+  const translated = result.candidates?.[0]?.content?.parts
+    ?.map(part => part.text || "")
+    .join("")
+    .trim();
+
+  if (!translated) {
+    throw new Error("Empty translation.");
+  }
+
   return translated;
 }
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+function pcmToWavBase64(base64, sampleRate = 24000) {
+  const binary = atob(base64);
+  const pcm = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i++) {
+    pcm[i] = binary.charCodeAt(i);
+  }
+
+  const buffer = new ArrayBuffer(44 + pcm.length);
+  const view = new DataView(buffer);
+
+  function write(offset, value) {
+    for (let i = 0; i < value.length; i++) {
+      view.setUint8(offset + i, value.charCodeAt(i));
+    }
+  }
+
+  write(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, pcm.length, true);
+
+  new Uint8Array(buffer, 44).set(pcm);
+
+  let result = "";
+  const bytes = new Uint8Array(buffer);
+
+  for (let i = 0; i < bytes.length; i += 8192) {
+    result += String.fromCharCode(
+      ...bytes.subarray(i, Math.min(i + 8192, bytes.length))
+    );
+  }
+
+  return btoa(result);
 }
 
-export default async (request) => {
-  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-  if (rateLimited(request)) return json({ error: 'Rate limit reached. Please wait a few minutes.' }, 429);
+export default async function handler(request) {
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+
+  if (rateLimited(request)) {
+    return json({ error: "Rate limit reached." }, 429);
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return json({ error: 'AI_NOT_CONFIGURED' }, 503);
+
+  if (!apiKey) {
+    return json({ error: "AI_NOT_CONFIGURED" }, 503);
+  }
+
   let input;
-  try { input = await request.json(); } catch { return json({ error: 'Invalid request body.' }, 400); }
-  const text = typeof input.text === 'string' ? input.text.trim() : '';
-  const languageCode = input.language === 'en' ? 'en' : 'ar';
-  const language = languageCode === 'en' ? 'English' : 'Arabic';
-  const sourceLanguage = input.sourceLanguage === 'en' ? 'en' : input.sourceLanguage === 'ar' ? 'ar' : languageCode;
-  if (text.length < 30) return json({ error: 'Narration text is too short.' }, 400);
-  if (text.length > 1000) return json({ error: 'Narration is too long for one video export. Shorten the lesson scenes.' }, 413);
-
-  let narrationText = text;
-  try { narrationText = await translateNarration(text, sourceLanguage, languageCode, apiKey); }
-  catch (error) { return json({ error: error?.message || 'Could not translate narration to the selected language.' }, 502); }
-  if (narrationText.length > 1400) return json({ error: 'Translated narration is too long. Shorten the lesson scenes.' }, 413);
-
-  const style = language === 'Arabic'
-    ? 'Clear, warm Modern Standard Arabic educational documentary narration. Measured pace, precise pronunciation, calm and engaging. Read the provided words verbatim; do not add information.'
-    : 'Clear, warm English educational documentary narration. Measured pace, precise pronunciation, calm and engaging. Read the provided words verbatim; do not add information.';
 
   try {
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        model: TTS_MODEL,
-        input: [{ type: 'user_input', content: [{ type: 'text', text: narrationText, annotations: [{ type: 'speech_metadata', style }] }] }],
-        response_format: { type: 'audio' },
-        generation_config: { speech_config: [{ voice: 'Kore' }] }
-      })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const status = response.status === 429 ? 429 : 502;
-      return json({ error: status === 429 ? 'AI_QUOTA_EXCEEDED' : (result?.error?.message || 'TTS provider request failed.') }, status);
-    }
-    let audio = result?.output_audio?.data || null;
-    let mime = result?.output_audio?.mime_type || 'audio/wav';
-    if (!audio && Array.isArray(result?.steps)) {
-      const blocks = result.steps.flatMap(step => Array.isArray(step.content) ? step.content : []);
-      const last = blocks.filter(block => block.type === 'audio' && block.data).at(-1);
-      if (last) { audio = last.data; mime = last.mime_type || last.mimeType || 'audio/wav'; }
-    }
-    if (!audio) return json({ error: 'The speech model returned no audio.' }, 502);
-    // A 6 MB Netlify buffered response limit makes short narration safer and faster.
-    if (audio.length > 5_500_000) return json({ error: 'Audio output is too large. Shorten the video narration.' }, 413);
-    return json({ audioBase64: audio, mimeType: mime, model: TTS_MODEL, language: languageCode });
-  } catch (error) {
-    console.error('MINWAAT narration failed:', error?.message || error);
-    return json({ error: 'Could not reach the speech provider. Please try again.' }, 502);
+    input = await request.json();
+  } catch {
+    return json({ error: "Invalid request." }, 400);
   }
-};
+
+  const text = typeof input.text === "string"
+    ? input.text.trim()
+    : "";
+
+  const language = input.language === "en" ? "en" : "ar";
+
+  const sourceLanguage =
+    input.sourceLanguage === "en" ? "en" :
+    input.sourceLanguage === "ar" ? "ar" :
+    language;
+
+  if (text.length < 10) {
+    return json({ error: "Narration text is too short." }, 400);
+  }
+
+  if (text.length > 1000) {
+    return json({ error: "Narration is too long." }, 413);
+  }
+
+  try {
+    const narration = await translateText(
+      text,
+      sourceLanguage,
+      language,
+      apiKey
+    );
+
+    const style = language === "ar"
+      ? "Speak in clear Modern Standard Arabic. Use a warm, professional educational documentary voice. Speak naturally and pronounce Arabic words correctly. Read the exact text without adding information."
+      : "Speak in clear English. Use a warm, professional educational documentary voice. Speak naturally and read the exact text without adding information.";
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{
+              text: `${style}\n\nNarration:\n${narration}`
+            }]
+          }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: "Kore"
+                }
+              }
+            }
+          }
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      console.error(
+        "Gemini TTS error:",
+        response.status,
+        result.error?.message
+      );
+
+      return json({
+        error: result.error?.message || "TTS generation failed."
+      }, 502);
+    }
+
+    const audioPart = result.candidates?.[0]?.content?.parts
+      ?.find(part => part.inlineData?.data);
+
+    if (!audioPart) {
+      return json({
+        error: "Gemini returned no audio data."
+      }, 502);
+    }
+
+    const audio = audioPart.inlineData.data;
+    const mime = audioPart.inlineData.mimeType || "";
+
+    let audioBase64;
+    let mimeType;
+
+    if (mime.toLowerCase().includes("wav")) {
+      audioBase64 = audio;
+      mimeType = "audio/wav";
+    } else {
+      const rate = mime.match(/rate=(\d+)/i);
+      const sampleRate = rate ? Number(rate[1]) : 24000;
+
+      audioBase64 = pcmToWavBase64(audio, sampleRate);
+      mimeType = "audio/wav";
+    }
+
+    if (audioBase64.length > 5500000) {
+      return json({ error: "Audio file is too large." }, 413);
+    }
+
+    return json({
+      audioBase64,
+      mimeType,
+      language,
+      success: true
+    });
+
+  } catch (error) {
+    console.error("MINWAAT narration error:", error);
+
+    return json({
+      error: error.message || "Narration generation failed."
+    }, 502);
+  }
+    }
