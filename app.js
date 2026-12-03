@@ -4,7 +4,7 @@ const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
 const STORE_KEY = 'minwaat-pro-v1';
 const state = {
   uiLang: localStorage.getItem('minwaat-lang') || 'ar',
-  learnLang: 'ar', sourceMode: 'pdf', file: null, extractedText: '', pdfPages: 0,
+  learnLang: 'ar', sourceMode: 'pdf', file: null, extractedText: '', pdfPages: 0, pdfPageTexts: [],
   course: null, currentView: 'home', currentMode: 'read', section: 0,
   quizIndex: 0, answers: {}, quizDone: false, score: null,
   pdfLoading: false, audioBlob: null, audioUrl: null, recorder: null,
@@ -18,11 +18,11 @@ const state = {
 const TEXT = {
  ar: {
   tagline:'من مصدرك، إلى تجربة تُفهم.',workspace:'مساحة العمل',navHome:'الرئيسية',navLearning:'رحلة التعلّم',navLibrary:'رحلاتي المحفوظة',navLibraryShort:'رحلاتي',navAbout:'عن مِنْواة',sidebarMotto:'كل مصدر يحمل عالماً. افتح بابه بطريقتك.',guestMode:'وضع الزائر',topKicker:'استوديو المعرفة التفاعلي',topHome:'ابدأ رحلة جديدة',install:'تثبيت التطبيق',
-  heroEyebrow:'تعلّم يتشكل حول ما تريد فهمه',heroTitle:'لا تكتفِ بقراءة المعرفة.<br><em>ادخل إلى عالمها.</em>',heroText:'أضف كتاباً أو درساً أو مصدراً، ودع مِنْواة يحوّله إلى شرح مكتوب وصور ومجسمات ومشاهد فيديو تعليمية بصوت يشرح ما تراه.',chipSource:'مصدرُك',chipMethod:'طريقة تناسبه',chipUnderstand:'فهمٌ يمكن قياسه',startHere:'ابدأ من هنا',sourceTitle:'ما الذي تريد أن تفهمه؟',sourceSub:'اختر مصدراً واحداً. يتولى مِنْواة تنظيم بقية الرحلة.',sourceStep:'إضافة المصدر',tabPdf:'ملف PDF',tabText:'نص أو درس',tabUrl:'رابط تعليمي',dropTitle:'اسحب ملف المنهج هنا أو اختره',dropNote:'PDF نصّي حتى 8 ميغابايت · استخراج النص يتم قبل التحليل',browseFile:'اختيار ملف',pasteText:'الصق نص الدرس أو محتوى المصدر',textLimitNote:'حتى 24,000 حرف في النسخة الحالية.',sourceLink:'رابط الفيديو أو الصفحة التعليمية',transcriptLabel:'النص المصاحب أو تفريغ الفيديو',urlExplain:'لا يقرأ مِنْواة رابط يوتيوب تلقائياً في هذه النسخة؛ أرفق التفريغ النصي حتى لا نخترع محتوى لم نتمكن من الوصول إليه.',learnLanguage:'لغة التعلّم',createJourney:'حوّل مصدري إلى تجربة',consentText:'أوافق على إرسال النص إلى Gemini لتحليله وتوليد الصوت. في الخطة المجانية قد تُستخدم المدخلات لتحسين خدمات Google؛ لن أرفع معلومات سرية أو شخصية.',noAccount:'لا يلزم إنشاء حساب.',oneSource:'مصدر واحد في كل رحلة',discover:'اكتشف مِنْواة',demoHeading:'جرّب رحلة تعليمية جاهزة',demoText:'استكشف كيف يجمع مِنْواة بين الشرح المكتوب والمجسم العلمي والفيديو المروي والاختبار.',tryDemo:'ابدأ التجربة التفاعلية',scienceDemo:'تجربة علوم الأرض',earthDemo:'رحلة إلى باطن الأرض',footerTagline:'من مصدرك، إلى تجربة تُفهم.',
+  heroEyebrow:'تعلّم يتشكل حول ما تريد فهمه',heroTitle:'لا تكتفِ بقراءة المعرفة.<br><em>ادخل إلى عالمها.</em>',heroText:'أضف كتاباً أو درساً أو مصدراً، ودع مِنْواة يحوّله إلى شرح مكتوب وصور ومجسمات ومشاهد فيديو تعليمية بصوت يشرح ما تراه.',chipSource:'مصدرُك',chipMethod:'طريقة تناسبه',chipUnderstand:'فهمٌ يمكن قياسه',startHere:'ابدأ من هنا',sourceTitle:'ما الذي تريد أن تفهمه؟',sourceSub:'اختر مصدراً واحداً. يتولى مِنْواة تنظيم بقية الرحلة.',sourceStep:'إضافة المصدر',tabPdf:'ملف PDF',tabText:'نص أو درس',tabUrl:'رابط تعليمي',dropTitle:'اسحب ملف المنهج هنا أو اختره',dropNote:'PDF حتى 8 ميغابايت و24 صفحة · قراءة النصوص والصفحات المصوّرة بعد موافقتك',browseFile:'اختيار ملف',pasteText:'الصق نص الدرس أو محتوى المصدر',textLimitNote:'حتى 24,000 حرف في النسخة الحالية.',sourceLink:'رابط الفيديو أو الصفحة التعليمية',transcriptLabel:'النص المصاحب أو تفريغ الفيديو',urlExplain:'لا يقرأ مِنْواة رابط يوتيوب تلقائياً في هذه النسخة؛ أرفق التفريغ النصي حتى لا نخترع محتوى لم نتمكن من الوصول إليه.',learnLanguage:'لغة التعلّم',createJourney:'حوّل مصدري إلى تجربة',consentText:'أوافق على إرسال النص إلى Gemini لتحليله وتوليد الصوت. في الخطة المجانية قد تُستخدم المدخلات لتحسين خدمات Google؛ لن أرفع معلومات سرية أو شخصية.',noAccount:'لا يلزم إنشاء حساب.',oneSource:'مصدر واحد في كل رحلة',discover:'اكتشف مِنْواة',demoHeading:'جرّب رحلة تعليمية جاهزة',demoText:'استكشف كيف يجمع مِنْواة بين الشرح المكتوب والمجسم العلمي والفيديو المروي والاختبار.',tryDemo:'ابدأ التجربة التفاعلية',scienceDemo:'تجربة علوم الأرض',earthDemo:'رحلة إلى باطن الأرض',footerTagline:'من مصدرك، إلى تجربة تُفهم.',
   backHome:'العودة إلى الاستوديو',journeyLabel:'رحلة التعلّم',mastery:'مؤشر الإتقان',lessonMap:'محطات الدرس',sourceUsed:'المصدر المستخدم',learningRoom:'مساحة التعلّم',modeRead:'اقرأ',modeVisual:'استكشف',modeVideo:'شاهد الفيديو',modeQuiz:'اختبر',journeyFoot:'كل شرح يستند إلى المصدر، وكل اختبار يقيس مفهوماً محدداً.',nextMode:'الانتقال إلى الخطوة التالية',
   busyKicker:'مِنْواة يجهّز رحلتك',busyTitle:'نقرأ المصدر ونرسم خريطة المعرفة…',busyText:'نستخرج المفاهيم، ونخطط أسلوب العرض، ونجهز أسئلة تقيس الفهم.',
   libraryLabel:'مكتبتك',libraryTitle:'رحلات التعلّم المحفوظة',libraryText:'تُحفظ الرحلات على هذا الجهاز في هذه النسخة دون إنشاء حساب.',newJourney:'إنشاء رحلة جديدة',aboutTitle:'من مصدرك، إلى تجربة تُفهم.',aboutBody:'مِنْواة مساحة تعلّم تحول المصدر الذي تختاره إلى طرق متعددة للفهم: شرح مكتوب، صور ومجسمات توضيحية، خرائط، وفيديوهات تعليمية مروية. بعد ذلك تقيس ما فهمته وتساعدك على مراجعة ما يحتاج إلى توضيح.',accuracyTitle:'الدقة والمصادر',accuracyBody:'يربط مِنْواة الشرح بالمقتطفات المتاحة من المصدر. وقد يخطئ نموذج الذكاء الاصطناعي؛ راجع المراجع ولا تعتمد على مشهد توضيحي بوصفه توثيقاً تاريخياً.',privacyTitle:'الخصوصية',privacyBody:'لا يتطلب النموذج حساباً. عند طلب التحليل أو توليد الصوت، يُرسل النص إلى مزود الذكاء الاصطناعي الذي أعدّه مالك التطبيق. لا ترفع معلومات سرية أو بيانات شخصية.',videoTitle:'الفيديو التعليمي',videoBody:'ينشئ مِنْواة مقطعاً تعليمياً من مشاهد مرسومة ومتحركة في المتصفح، مع مسار صوتي مولّد. صيغة التصدير تعتمد على دعم المتصفح؛ غالباً WebM في Chrome.',
-  fileTooLarge:'حجم الملف أكبر من 8 ميغابايت.',pdfOnly:'يرجى اختيار ملف PDF.',pdfNoText:'لم أستطع استخراج نص من هذا الملف. قد يكون ممسوحاً ضوئياً؛ ألصق النص أو استخدم ملفاً قابلاً للنسخ.',pdfReadError:'تعذرت قراءة PDF. جرّب ملفاً آخر أو الصق النص.',pdfExtracting:'جارٍ استخراج النص من صفحات الملف…',pdfReady:'اكتمل استخراج النص من',pages:'صفحات',noText:'أضف نص المصدر أولاً.',urlRequired:'أدخل رابطاً صالحاً.',transcriptRequired:'أضف تفريغ الفيديو أو محتوى الصفحة؛ الرابط وحده لا يكفي للتحليل.',consentRequired:'فعّل موافقة إرسال النص قبل طلب التحليل.',tooLong:'النص يتجاوز الحد المسموح (24,000 حرف).',tooShort:'المصدر قصير جداً. أضف نصاً لا يقل عن 100 حرف.',
+  fileTooLarge:'حجم الملف أكبر من 8 ميغابايت.',pdfOnly:'يرجى اختيار ملف PDF.',pdfNoText:'لم أستطع استخراج نص من هذا الملف. قد يكون ممسوحاً ضوئياً؛ ألصق النص أو استخدم ملفاً قابلاً للنسخ.',pdfReadError:'تعذرت قراءة PDF. جرّب ملفاً آخر أو الصق النص.',pdfExtracting:'جارٍ فحص صفحات الملف محلياً…',pdfReady:'تم تجهيز الملف من',pdfLoaded:'تم تحميل الملف. سيقرأ مِنْواة النصوص والصفحات المصوّرة بعد موافقتك على الإرسال.',pdfVisualizing:'مِنْواة يقرأ صفحات الملف بصرياً…',pdfOcrProgress:'جارٍ فهم الصفحة المصوّرة',pdfMaxPages:'النسخة الحالية تدعم حتى 24 صفحة في الرحلة الواحدة. اختر ملفاً أقصر أو قسّم الكتاب إلى أجزاء.',pdfOcrError:'تعذرت قراءة صفحة من الملف بصرياً. لم نحذف الملف؛ حاول مرة أخرى أو استخدم نسخة أوضح.',pages:'صفحات',noText:'أضف نص المصدر أولاً.',urlRequired:'أدخل رابطاً صالحاً.',transcriptRequired:'أضف تفريغ الفيديو أو محتوى الصفحة؛ الرابط وحده لا يكفي للتحليل.',consentRequired:'فعّل موافقة إرسال النص قبل طلب التحليل.',tooLong:'النص يتجاوز الحد المسموح (24,000 حرف).',tooShort:'المصدر قصير جداً. أضف نصاً لا يقل عن 100 حرف.',
   aiNotConfigured:'تحليل الذكاء الاصطناعي غير مفعّل بعد. يلزم إعداد GEMINI_API_KEY في Netlify.',aiError:'تعذر تحليل المصدر. تحقق من إعداد الخدمة أو جرّب نصاً أقصر.',quotaError:'وصلت خدمة الذكاء الاصطناعي إلى حد الاستخدام المتاح حالياً. حاول لاحقاً.',
   demoSource:'درس تجريبي مدمج',demoTitle:'رحلة إلى باطن الأرض',demoSubject:'علوم الأرض · تجربة توضيحية',demoOverview:'اكتشف طبقات الأرض الأربع من القشرة التي نعيش عليها إلى اللب الداخلي. اقرأ الشرح، واستكشف مقطعاً تعليمياً ثلاثي الأبعاد بأسلوب توضيحي، ثم شاهد فيديو مروياً واختبر فهمك.',
   readNote:'شرح مكتوب مستند إلى المصدر',ideas:'الأفكار الأساسية',sourceEvidence:'الارتباط بالمصدر',illustrationNote:'إعادة بناء تعليمية توضيحية',notScale:'الأبعاد والألوان للتوضيح وليست مقياساً حقيقياً',visualNote:'اختر طبقة لإبرازها وقراءة وصفها.',videoIntro:'فيديو تعليمي مُنتَج من مشاهد مرئية وصوت شارح',videoBuild:'إنتاج فيديو بصوت شارح',videoBuildHelp:'يُنتج الصوت من خدمة TTS على الخادم، ثم يسجّل المتصفح المشاهد والصوت في ملف واحد.',videoPlay:'استمع إلى الشرح',videoStop:'إيقاف الصوت',videoExport:'تصدير الفيديو مع الصوت',videoPreparing:'نجهّز الصوت والمشاهد…',videoRecording:'جارٍ تسجيل الفيديو والصوت…',videoReady:'اكتمل الفيديو. شغّله أو نزّله.',videoNoSupport:'هذا المتصفح لا يدعم تسجيل الفيديو والصوت معاً. جرّب Chrome أو متصفحاً حديثاً.',videoAudioFail:'تعذر تجهيز مسار الصوت. تحقق من إعداد TTS في Netlify.',videoDownload:'تنزيل الفيديو',videoSourceNote:'المشاهد مبنية على نص الدرس وتوجيهات الإخراج. الصور تمثيلات تعليمية وليست توثيقاً فوتوغرافياً.',
@@ -34,11 +34,11 @@ const TEXT = {
  },
  en: {
   tagline:'From source to understanding.',workspace:'WORKSPACE',navHome:'Home',navLearning:'Learning journey',navLibrary:'Saved journeys',navLibraryShort:'Library',navAbout:'About Minwaat',sidebarMotto:'Every source holds a world. Open it your way.',guestMode:'Guest mode',topKicker:'INTERACTIVE KNOWLEDGE STUDIO',topHome:'Start a new journey',install:'Install app',
-  heroEyebrow:'Learning shaped around what you want to understand',heroTitle:'Do more than read knowledge.<br><em>Step inside it.</em>',heroText:'Add a book, lesson, or source. Minwaat turns it into clear reading, illustrative images and models, maps, and narrated educational video scenes.',chipSource:'Your source',chipMethod:'A fitting method',chipUnderstand:'Measurable understanding',startHere:'START HERE',sourceTitle:'What would you like to understand?',sourceSub:'Choose one source. Minwaat organizes the rest of the journey.',sourceStep:'ADD SOURCE',tabPdf:'PDF file',tabText:'Text or lesson',tabUrl:'Learning link',dropTitle:'Drop your document here or browse',dropNote:'Text-based PDF up to 8 MB · text is extracted before analysis',browseFile:'Choose file',pasteText:'Paste lesson text or source content',textLimitNote:'Up to 24,000 characters in this version.',sourceLink:'Video or learning page URL',transcriptLabel:'Transcript or accompanying text',urlExplain:'Minwaat does not automatically read YouTube links in this version. Add the transcript so the system does not invent inaccessible content.',learnLanguage:'LEARNING LANGUAGE',createJourney:'Turn my source into a journey',consentText:'I agree to send text to Gemini for analysis and voice generation. On the free tier, inputs may be used to improve Google services. I will not upload confidential or personal information.',noAccount:'No account required.',oneSource:'One source per journey',discover:'DISCOVER MINWAAT',demoHeading:'Try a ready-made learning journey',demoText:'See how Minwaat combines written explanation, a science model, narrated video, and a quiz.',tryDemo:'Start interactive demo',scienceDemo:'EARTH SCIENCE DEMO',earthDemo:'Journey into Earth',footerTagline:'From source to understanding.',
+  heroEyebrow:'Learning shaped around what you want to understand',heroTitle:'Do more than read knowledge.<br><em>Step inside it.</em>',heroText:'Add a book, lesson, or source. Minwaat turns it into clear reading, illustrative images and models, maps, and narrated educational video scenes.',chipSource:'Your source',chipMethod:'A fitting method',chipUnderstand:'Measurable understanding',startHere:'START HERE',sourceTitle:'What would you like to understand?',sourceSub:'Choose one source. Minwaat organizes the rest of the journey.',sourceStep:'ADD SOURCE',tabPdf:'PDF file',tabText:'Text or lesson',tabUrl:'Learning link',dropTitle:'Drop your document here or browse',dropNote:'PDF up to 8 MB and 24 pages · text and scanned pages are read after your consent',browseFile:'Choose file',pasteText:'Paste lesson text or source content',textLimitNote:'Up to 24,000 characters in this version.',sourceLink:'Video or learning page URL',transcriptLabel:'Transcript or accompanying text',urlExplain:'Minwaat does not automatically read YouTube links in this version. Add the transcript so the system does not invent inaccessible content.',learnLanguage:'LEARNING LANGUAGE',createJourney:'Turn my source into a journey',consentText:'I agree to send text to Gemini for analysis and voice generation. On the free tier, inputs may be used to improve Google services. I will not upload confidential or personal information.',noAccount:'No account required.',oneSource:'One source per journey',discover:'DISCOVER MINWAAT',demoHeading:'Try a ready-made learning journey',demoText:'See how Minwaat combines written explanation, a science model, narrated video, and a quiz.',tryDemo:'Start interactive demo',scienceDemo:'EARTH SCIENCE DEMO',earthDemo:'Journey into Earth',footerTagline:'From source to understanding.',
   backHome:'Back to studio',journeyLabel:'YOUR LEARNING JOURNEY',mastery:'MASTERY INDICATOR',lessonMap:'LESSON STEPS',sourceUsed:'SOURCE USED',learningRoom:'LEARNING SPACE',modeRead:'Read',modeVisual:'Explore',modeVideo:'Watch video',modeQuiz:'Test',journeyFoot:'Every explanation is grounded in the source. Every question checks a concept.',nextMode:'Move to the next step',
   busyKicker:'MINWAAT IS PREPARING YOUR JOURNEY',busyTitle:'Reading your source and mapping its knowledge…',busyText:'We identify concepts, plan the presentation style, and prepare questions that check understanding.',
   libraryLabel:'YOUR LIBRARY',libraryTitle:'Saved learning journeys',libraryText:'Journeys are stored on this device in this version, without an account.',newJourney:'Create a new journey',aboutTitle:'From source to understanding.',aboutBody:'Minwaat turns a chosen source into multiple ways to understand: written explanations, illustrative images and models, maps, and narrated educational videos. It then checks what you understood and helps you revisit what needs clarification.',accuracyTitle:'Accuracy and sources',accuracyBody:'Minwaat connects explanations to available source excerpts. AI can make mistakes; review references and do not treat an illustrative scene as historical documentation.',privacyTitle:'Privacy',privacyBody:'No account is required. When you request analysis or voice generation, text is sent to the AI provider configured by the app owner. Do not upload confidential or personal information.',videoTitle:'Educational video',videoBody:'Minwaat creates a video from drawn and animated browser scenes with a generated narration track. Export format depends on browser support; Chrome commonly supports WebM.',
-  fileTooLarge:'The file is larger than 8 MB.',pdfOnly:'Please select a PDF file.',pdfNoText:'No readable text was extracted. The PDF may be scanned; paste its text or use a selectable-text PDF.',pdfReadError:'Could not read this PDF. Try another file or paste the text.',pdfExtracting:'Extracting text from PDF pages…',pdfReady:'Text extracted from',pages:'pages',noText:'Add source text first.',urlRequired:'Enter a valid URL.',transcriptRequired:'Add the video transcript or page content; a URL alone is not enough for analysis.',consentRequired:'Enable consent before requesting AI analysis.',tooLong:'The source exceeds the 24,000-character limit.',tooShort:'The source is too short. Add at least 100 characters.',
+  fileTooLarge:'The file is larger than 8 MB.',pdfOnly:'Please select a PDF file.',pdfNoText:'No readable text was extracted. The PDF may be scanned; paste its text or use a selectable-text PDF.',pdfReadError:'Could not read this PDF. Try another file or paste the text.',pdfExtracting:'Checking PDF pages locally…',pdfReady:'File prepared from',pdfLoaded:'File uploaded. Minwaat will read text and scanned pages after you consent to processing.',pdfVisualizing:'Minwaat is visually reading your PDF…',pdfOcrProgress:'Reading scanned page',pdfMaxPages:'This version supports up to 24 pages per journey. Choose a shorter file or split the book into parts.',pdfOcrError:'Could not visually read a page. Your file is retained; try again or use a clearer copy.',pages:'pages',noText:'Add source text first.',urlRequired:'Enter a valid URL.',transcriptRequired:'Add the video transcript or page content; a URL alone is not enough for analysis.',consentRequired:'Enable consent before requesting AI analysis.',tooLong:'The source exceeds the 24,000-character limit.',tooShort:'The source is too short. Add at least 100 characters.',
   aiNotConfigured:'AI analysis is not configured. Set GEMINI_API_KEY in Netlify.',aiError:'Could not analyze the source. Check the service configuration or try shorter text.',quotaError:'The AI service has reached its current usage limit. Try again later.',
   demoSource:'Built-in demo lesson',demoTitle:'Journey into Earth',demoSubject:'Earth science · Demonstration',demoOverview:'Explore the four layers of Earth, from the crust beneath our feet to the inner core. Read the explanation, explore a 3D-style educational cutaway, watch a narrated video, then test your understanding.',
   readNote:'Written explanation grounded in the source',ideas:'KEY IDEAS',sourceEvidence:'SOURCE CONNECTION',illustrationNote:'Illustrative educational reconstruction',notScale:'Colors and sizes are illustrative, not to scale',visualNote:'Select a layer to highlight it and read its description.',videoIntro:'Educational video assembled from visual scenes and narrated audio',videoBuild:'Create narrated video',videoBuildHelp:'Narration is generated server-side, then the browser records visuals and sound into one file.',videoPlay:'Listen to narration',videoStop:'Stop narration',videoExport:'Export video with audio',videoPreparing:'Preparing narration and scenes…',videoRecording:'Recording video and audio…',videoReady:'Video is ready. Play or download it.',videoNoSupport:'This browser cannot record video and audio together. Try Chrome or a modern browser.',videoAudioFail:'Could not prepare the audio track. Check the Netlify TTS setup.',videoDownload:'Download video',videoSourceNote:'Scenes are based on lesson text and art direction. Images are educational representations, not photographic evidence.',
@@ -119,17 +119,110 @@ function stopNarration(){
   document.querySelectorAll('audio,video').forEach(media=>{try{media.pause();media.currentTime=0;}catch{}});
 }
 
-async function extractPdf(file){if(file.size>8*1024*1024)throw new Error(tx('fileTooLarge'));if(file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf'))throw new Error(tx('pdfOnly'));
-  // PDF.js is loaded from a pinned CDN version; this reads selectable text, not scanned images.
+async function loadPdfJs(){
   const pdfjs=await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
-  const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;let pages=[],chars=0;
-  for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const content=await page.getTextContent();const txt=content.items.map(item=>item.str||'').join(' ').replace(/\s+/g,' ').trim();if(txt){const line=`[صفحة ${n}] ${txt}`;if(chars+line.length>24000)break;pages.push(line);chars+=line.length;}}
-  const text=pages.join('\n');if(text.trim().length<100)throw new Error(tx('pdfNoText'));return {text,pages:pdf.numPages};
+  return pdfjs;
 }
-function sourcePayload(){let text='',name='',type=state.sourceMode,url='';if(type==='pdf'){if(!state.file||!state.extractedText)throw new Error(tx('noText'));text=state.extractedText;name=state.file.name;}else if(type==='text'){text=$('#sourceText').value.trim();name=state.uiLang==='ar'?'نص مضاف يدوياً':'Pasted lesson';}else{url=$('#sourceUrl').value.trim();try{new URL(url)}catch{throw new Error(tx('urlRequired'))}text=$('#sourceTranscript').value.trim();name=url;if(!text)throw new Error(tx('transcriptRequired'));}if(text.length<100)throw new Error(tx('tooShort'));if(text.length>24000)throw new Error(tx('tooLong'));if(!$('#aiConsent').checked)throw new Error(tx('consentRequired'));return {text,sourceName:name,sourceType:type,url,pages:type==='pdf'?(state.pdfPages||0):0,language:state.learnLang,consent:true};}
+
+async function extractPdf(file){
+  if(file.size>8*1024*1024)throw new Error(tx('fileTooLarge'));
+  if(file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf'))throw new Error(tx('pdfOnly'));
+  const pdfjs=await loadPdfJs();
+  const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+  if(pdf.numPages>24)throw new Error(tx('pdfMaxPages'));
+  const pageTexts=[];let totalChars=0;
+  for(let n=1;n<=pdf.numPages;n++){
+    const page=await pdf.getPage(n);
+    const content=await page.getTextContent();
+    const text=content.items.map(item=>item.str||'').join(' ').replace(/\s+/g,' ').trim();
+    pageTexts.push(text);
+    totalChars+=text.length;
+    page.cleanup();
+  }
+  return {text:pageTexts.map((text,i)=>text?`[صفحة ${i+1}] ${text}`:'').filter(Boolean).join('\n').slice(0,24000),pages:pdf.numPages,pageTexts};
+}
+
+async function renderPdfPageJpeg(page){
+  const original=page.getViewport({scale:1});
+  let scale=Math.min(1.45,1300/original.width,1750/original.height);
+  let quality=0.68;
+  let canvas=document.createElement('canvas');
+  let dataUrl='';
+  for(let attempt=0;attempt<3;attempt++){
+    const viewport=page.getViewport({scale});
+    canvas.width=Math.max(1,Math.floor(viewport.width));
+    canvas.height=Math.max(1,Math.floor(viewport.height));
+    const context=canvas.getContext('2d',{alpha:false});
+    context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);
+    await page.render({canvasContext:context,viewport}).promise;
+    dataUrl=canvas.toDataURL('image/jpeg',quality);
+    if(dataUrl.length<=950000)break;
+    scale*=0.78;quality=Math.max(0.48,quality-0.08);
+  }
+  canvas.width=0;canvas.height=0;
+  if(dataUrl.length>1100000)throw new Error(tx('pdfOcrError'));
+  return dataUrl.slice(dataUrl.indexOf(',')+1);
+}
+
+async function requestPdfOcrBatch(batch){
+  const body=JSON.stringify({action:'extract',language:state.learnLang,consent:true,pages:batch});
+  if(body.length>4700000&&batch.length>1){
+    const middle=Math.ceil(batch.length/2);
+    const first=await requestPdfOcrBatch(batch.slice(0,middle));
+    const second=await requestPdfOcrBatch(batch.slice(middle));
+    return [...first,...second];
+  }
+  if(body.length>4700000)throw new Error(tx('pdfOcrError'));
+  const response=await fetch('/.netlify/functions/analyze',{
+    method:'POST',headers:{'Content-Type':'application/json'},body
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.error||tx('pdfOcrError'));
+  if(!Array.isArray(payload.pages))throw new Error(tx('pdfOcrError'));
+  return payload.pages;
+}
+
+async function extractPdfWithGemini(file,pageTexts,onProgress){
+  const pdfjs=await loadPdfJs();
+  const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+  if(pdf.numPages>24)throw new Error(tx('pdfMaxPages'));
+  const all=[];let batch=[];let batchSize=0;
+  const flush=async()=>{
+    if(!batch.length)return;
+    const completed=await requestPdfOcrBatch(batch);
+    for(const item of completed)all[item.page-1]=item;
+    batch=[];batchSize=0;
+  };
+  for(let n=1;n<=pdf.numPages;n++){
+    if(onProgress)onProgress(n,pdf.numPages);
+    const page=await pdf.getPage(n);
+    const imageBase64=await renderPdfPageJpeg(page);
+    page.cleanup();
+    const nativeText=(pageTexts?.[n-1]||'').slice(0,5000);
+    const item={page:n,imageBase64,nativeText};
+    const itemSize=imageBase64.length+nativeText.length+1000;
+    if(batch.length>=2||batchSize+itemSize>3000000)await flush();
+    batch.push(item);batchSize+=itemSize;
+  }
+  await flush();
+  const text=all.map((item,index)=>{
+    const native=(pageTexts?.[index]||'').trim();
+    const extra=String(item?.additionalText||'').trim();
+    const visual=String(item?.visualNotes||'').trim();
+    const parts=[`[صفحة ${index+1}]`];
+    if(native)parts.push(native);
+    if(extra)parts.push(`[نص إضافي مقروء من الصفحة] ${extra}`);
+    if(visual)parts.push(`[وصف بصري لعناصر الصفحة، وليس اقتباساً حرفياً] ${visual}`);
+    if(!native&&!extra&&!visual)parts.push('[لم يتسنّ التعرف على محتوى الصفحة بوضوح]');
+    return parts.join('\n');
+  }).join('\n\n').slice(0,24000);
+  if(text.replace(/\s/g,'').length<100)throw new Error(tx('pdfOcrError'));
+  return text;
+}
+function sourcePayload(){let text='',name='',type=state.sourceMode,url='';if(type==='pdf'){if(!state.file)throw new Error(tx('noText'));text=state.extractedText||'';name=state.file.name;}else if(type==='text'){text=$('#sourceText').value.trim();name=state.uiLang==='ar'?'نص مضاف يدوياً':'Pasted lesson';}else{url=$('#sourceUrl').value.trim();try{new URL(url)}catch{throw new Error(tx('urlRequired'))}text=$('#sourceTranscript').value.trim();name=url;if(!text)throw new Error(tx('transcriptRequired'));}if(type!=='pdf'&&text.length<100)throw new Error(tx('tooShort'));if(text.length>24000)throw new Error(tx('tooLong'));if(!$('#aiConsent').checked)throw new Error(tx('consentRequired'));return {text,sourceName:name,sourceType:type,url,pages:type==='pdf'?(state.pdfPages||0):0,language:state.learnLang,consent:true};}
 function normalizeCourse(raw,source){const bilingual=v=>typeof v==='string'?{ar:v,en:v}:v;return {id:crypto.randomUUID(),title:bilingual(raw.title||source.sourceName),subject:bilingual(raw.subject||''),level:raw.level||'',overview:bilingual(raw.overview||''),recommendation:['read','visual','video'].includes(raw.recommendation)?raw.recommendation:'read',visualType:raw.visualType||'diagram',sections:(raw.sections||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),explanation:bilingual(s.explanation),bullets:bilingual(s.bullets||[]),evidence:bilingual(s.evidence||''),pages:Array.isArray(s.pages)?s.pages:[]})),scenes:(raw.scenes||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),narration:bilingual(s.narration),visualDescription:bilingual(s.visualDescription),sourceEvidence:bilingual(s.sourceEvidence||''),visualType:s.visualType||raw.visualType||'diagram',pages:Array.isArray(s.pages)?s.pages:[]})),quiz:(raw.quiz||[]).slice(0,10).map(q=>({...q,question:bilingual(q.question),options:bilingual(q.options),concept:bilingual(q.concept),explanation:bilingual(q.explanation),pages:Array.isArray(q.pages)?q.pages:[]})),source:{name:source.sourceName,type:source.sourceType,pages:source.pages||0,url:source.url||'',language:state.learnLang,text:source.text.slice(0,24000)},generatedLanguage:state.learnLang,isDemo:false};}
-async function analyzeSource(){let source;try{source=sourcePayload();}catch(e){showToast(e.message);return;}setBusy(true);try{const response=await fetch('/.netlify/functions/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(source)});const payload=await response.json().catch(()=>({}));if(response.status===503)throw new Error(tx('aiNotConfigured'));if(response.status===429)throw new Error(tx('quotaError'));if(!response.ok)throw new Error(payload.error||tx('aiError'));const course=normalizeCourse(payload.course||payload,source);if(course.sections.length<2||course.quiz.length<2)throw new Error(tx('aiError'));setBusy(false);openJourney(course);}catch(e){setBusy(false);showToast(e.message||tx('aiError'));}}
+async function analyzeSource(){let source;try{source=sourcePayload();}catch(e){showToast(e.message);return;}setBusy(true);try{if(source.sourceType==='pdf'){if(!state.file)throw new Error(tx('noText'));$('#busyTitle').textContent=tx('pdfVisualizing');source.text=await extractPdfWithGemini(state.file,state.pdfPageTexts,(current,total)=>{$('#busyText').textContent=`${tx('pdfOcrProgress')} ${current} / ${total}`;});if(source.text.length<100)throw new Error(tx('pdfOcrError'));source.text=source.text.slice(0,24000);}$('#busyTitle').textContent=tx('busyTitle');$('#busyText').textContent=tx('busyText');const response=await fetch('/.netlify/functions/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(source)});const payload=await response.json().catch(()=>({}));if(response.status===503)throw new Error(tx('aiNotConfigured'));if(response.status===429)throw new Error(payload.error||tx('quotaError'));if(!response.ok)throw new Error(payload.error||tx('aiError'));const course=normalizeCourse(payload.course||payload,source);if(course.sections.length<2||course.quiz.length<2)throw new Error(tx('aiError'));setBusy(false);openJourney(course);}catch(e){setBusy(false);showToast(e.message||tx('aiError'));}}
 function openDemo(){const course=structuredClone(DEMO);course.isDemo=true;course.generatedLanguage=state.learnLang;state.demo=true;course.source={...DEMO.source,name:loc(DEMO.source.name),language:state.learnLang};openJourney(course);}
 function openJourney(course){stopNarration();state.demo=!!course.isDemo;state.course=course;state.section=0;state.currentMode=course.recommendation||'read';state.quizIndex=0;state.answers={};state.quizDone=false;state.score=null;switchView('journey');renderJourney();saveJourneyMeta(course);}
 function saveJourneyMeta(course){const list=JSON.parse(localStorage.getItem(STORE_KEY)||'[]');const item={id:course.id,title:loc(course.title),overview:loc(course.overview),source:course.source?.name||'',savedAt:new Date().toISOString(),mastery:null,course:trimCourseForStorage(course)};const next=[item,...list.filter(x=>x.id!==item.id)].slice(0,20);localStorage.setItem(STORE_KEY,JSON.stringify(next));}
@@ -268,8 +361,8 @@ $$('[data-nav]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.nav==='
 $$('[data-view]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();switchView(b.dataset.view);}));
 $$('[data-source]').forEach(b=>b.addEventListener('click',()=>setSourceMode(b.dataset.source)));
 $$('[data-language]').forEach(b=>b.addEventListener('click',()=>setLearnLanguage(b.dataset.language)));
-$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfReady')} ${result.pages} ${tx('pages')}.`; }catch(err){state.file=null;state.extractedText='';state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
-$('#removeFile').addEventListener('click',()=>{state.file=null;state.extractedText='';state.pdfPages=0;$('#pdfInput').value='';$('#fileRow').hidden=true;$('#dropArea').style.display='flex';$('#pdfStatus').textContent='';});
+$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPageTexts=result.pageTexts;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfLoaded')} (${result.pages} ${tx('pages')}).`; }catch(err){state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
+$('#removeFile').addEventListener('click',()=>{state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfInput').value='';$('#fileRow').hidden=true;$('#dropArea').style.display='flex';$('#pdfStatus').textContent='';});
 $('#dropArea').addEventListener('dragover',e=>{e.preventDefault();$('#dropArea').classList.add('dragover');});$('#dropArea').addEventListener('dragleave',()=>$('#dropArea').classList.remove('dragover'));$('#dropArea').addEventListener('drop',e=>{e.preventDefault();$('#dropArea').classList.remove('dragover');const f=e.dataTransfer.files?.[0];if(f){const dt=new DataTransfer();dt.items.add(f);$('#pdfInput').files=dt.files;$('#pdfInput').dispatchEvent(new Event('change'));}});
 $('#sourceText').addEventListener('input',()=>$('#charCount').textContent=`${$('#sourceText').value.length.toLocaleString()} / 24,000`);
 $('#createJourney').addEventListener('click',analyzeSource);$('#openDemo').addEventListener('click',openDemo);$('#demoTile').addEventListener('click',openDemo);$('#backHome').addEventListener('click',()=>switchView('home'));$('#modeTabs').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode);});
