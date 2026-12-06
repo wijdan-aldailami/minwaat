@@ -1,0 +1,41 @@
+name: MINWAAT verification and source package
+
+on:
+  push:
+    branches:
+      - fix/reliability-2026-12-06
+
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Verify JavaScript syntax
+        run: |
+          node --check app.js
+          node --check netlify/functions/analyze.mjs
+          node --check netlify/functions/narrate.mjs
+          node --check sw.js
+      - name: Verify web manifest
+        run: python -m json.tool manifest.webmanifest > /dev/null
+      - name: Verify required brand assets
+        run: |
+          test -s assets/minwaat-symbol.png
+          test -s assets/app-icon-192.png
+          test -s assets/app-icon-512.png
+      - name: Build complete source ZIP
+        run: |
+          zip -r /tmp/MINWAAT-FULL-SOURCE.zip . \
+            -x ".git/*" ".github/*" "node_modules/*"
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: MINWAAT-FULL-SOURCE
+          path: /tmp/MINWAAT-FULL-SOURCE.zip
+          if-no-files-found: error
+          retention-days: 7
