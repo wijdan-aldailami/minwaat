@@ -1,8 +1,8 @@
 const TTS_MODEL =
-  process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts";
 
 const TEXT_MODEL =
-  process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash";
+  process.env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
 
 const recentRequests = new Map();
 
@@ -14,6 +14,31 @@ function json(data, status = 200) {
       "Cache-Control": "no-store"
     }
   });
+}
+
+function providerFailure(message, status = 502) {
+  let code = "AI_PROVIDER_ERROR";
+  let httpStatus = 502;
+  let retryable = false;
+
+  if (status === 429) {
+    code = "AI_RATE_LIMIT";
+    httpStatus = 429;
+    retryable = true;
+  } else if (
+    [500, 502, 503, 504].includes(status) ||
+    /timed out|timeout|network request failed/i.test(message || "")
+  ) {
+    code = "AI_TEMPORARILY_BUSY";
+    httpStatus = 503;
+    retryable = true;
+  }
+
+  return json({
+    error: message || "The AI provider could not complete the request.",
+    code,
+    retryable
+  }, httpStatus);
 }
 
 function rateLimited(request) {
@@ -65,18 +90,18 @@ Return only the translation.`
           temperature: 0.1,
           maxOutputTokens: 1400
         }
-      })
+      }),
+      signal: AbortSignal.timeout(25000)
     }
   );
 
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(
-      result.error?.message || "Translation failed."
-    );
+    const error = new Error(result.error?.message || "Translation failed.");
+    error.status = response.status;
+    throw error;
   }
-
   const translated = result.candidates?.[0]?.content?.parts
     ?.map(part => part.text || "")
     .join("")
@@ -146,7 +171,11 @@ export default async function handler(request) {
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
-    return json({ error: "AI_NOT_CONFIGURED" }, 503);
+    return json({
+      error: "AI_NOT_CONFIGURED",
+      code: "AI_NOT_CONFIGURED",
+      retryable: false
+    }, 503);
   }
 
   let input;
@@ -212,22 +241,16 @@ export default async function handler(request) {
               }
             }
           }
-        })
+        }),
+        signal: AbortSignal.timeout(25000)
       }
     );
 
-    const result = await response.json();
+    const result = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error(
-        "Gemini TTS error:",
-        response.status,
-        result.error?.message
-      );
-
-      return json({
-        error: result.error?.message || "TTS generation failed."
-      }, 502);
+      console.error("Gemini TTS error:", response.status, result.error?.message);
+      return providerFailure(result.error?.message || "TTS generation failed.", response.status);
     }
 
     const audioPart = result.candidates?.[0]?.content?.parts
@@ -269,9 +292,8 @@ export default async function handler(request) {
 
   } catch (error) {
     console.error("MINWAAT narration error:", error);
-
-    return json({
-      error: error.message || "Narration generation failed."
-    }, 502);
+    const status = Number(error?.status) ||
+      (error?.name === "TimeoutError" || error?.name === "AbortError" ? 504 : 502);
+    return providerFailure(error?.message || "Narration generation failed.", status);
   }
     }
