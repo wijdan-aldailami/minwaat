@@ -103,7 +103,10 @@ function geminiError(result, status) {
     };
   }
 
-  if (status === 503 || status === 504) {
+  if (
+    [500, 502, 503, 504].includes(status) ||
+    /timed out|timeout|network request failed/i.test(message)
+  ) {
     return {
       error: message,
       code: 'AI_TEMPORARILY_BUSY',
@@ -634,7 +637,9 @@ export default async (request) => {
 
   if (!apiKey) {
     return json({
-      error: 'AI_NOT_CONFIGURED'
+      error: 'AI_NOT_CONFIGURED',
+      code: 'AI_NOT_CONFIGURED',
+      retryable: false
     }, 503);
   }
 
