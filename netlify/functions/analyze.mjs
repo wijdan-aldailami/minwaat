@@ -775,6 +775,11 @@ ${sourceName}
 SOURCE TYPE:
 ${sourceType}
 
+TITLE FIDELITY:
+- If SOURCE TYPE is pdf, preserve SOURCE NAME exactly as the learning journey title.
+- Do not replace, paraphrase, embellish, or reinterpret the PDF filename/title.
+- If the source text contains a clear internal document heading, mention it as a subtitle or in the overview; do not silently rename the source.
+
 LEARNER PROFILE:
 Unspecified. Keep the language inclusive and accessible.
 
