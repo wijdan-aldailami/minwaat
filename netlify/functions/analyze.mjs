@@ -258,63 +258,98 @@ async function fetchPublicPage(input) {
   return json({ error: 'Page retrieval failed.', code: 'URL_FETCH_FAILED' }, 422);
 }
 
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+const GEMINI_REQUEST_TIMEOUT_MS = 18000;
+
 async function callGemini(body) {
+  const models = [...new Set([MODEL, FALLBACK_MODEL].filter(Boolean))];
   let lastResult = {};
   let lastStatus = 502;
+  let lastModel = models[0];
+  let fallbackAttempted = false;
+  const attempts = [];
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': process.env.GEMINI_API_KEY
-          },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(25000)
-        }
-      );
-
-      lastStatus = response.status;
-      lastResult = await response.json().catch(() => ({}));
-
-      if (response.ok) {
-        return {
-          ok: true,
-          status: response.status,
-          result: lastResult
-        };
-      }
-
-      const retryable = [429, 500, 502, 503, 504].includes(response.status);
-
-      if (!retryable || attempt === 1) break;
-
-      await wait(900);
-
-    } catch (error) {
-      lastResult = {
-        error: {
-          message: error?.name === 'TimeoutError'
-            ? 'Gemini request timed out.'
-            : (error?.message || 'Network request failed.')
-        }
-      };
-
-      lastStatus = 502;
-
-      if (attempt === 1) break;
-
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    const model = models[modelIndex];
+    const maxAttempts = modelIndex === 0 ? 1 : 2;
+    if (modelIndex > 0) {
+      fallbackAttempted = true;
       await wait(700);
     }
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': process.env.GEMINI_API_KEY
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS)
+          }
+        );
+
+        lastStatus = response.status;
+        lastModel = model;
+        lastResult = await response.json().catch(() => ({}));
+        attempts.push({ model, status: lastStatus });
+
+        if (response.ok) {
+          return {
+            ok: true,
+            status: response.status,
+            result: lastResult,
+            model,
+            fallbackAttempted,
+            attempts
+          };
+        }
+
+        const retryable = [429, 500, 502, 503, 504].includes(response.status);
+        if (!retryable) {
+          return {
+            ok: false, status: lastStatus, result: lastResult,
+            model, fallbackAttempted, attempts
+          };
+        }
+
+        if (attempt + 1 < maxAttempts) {
+          await wait(1200);
+        }
+      } catch (error) {
+        lastResult = {
+          error: {
+            message: error?.name === 'TimeoutError'
+              ? 'Gemini request timed out.'
+              : (error?.message || 'Network request failed.')
+          }
+        };
+        lastStatus = error?.name === 'TimeoutError' ? 504 : 502;
+        lastModel = model;
+        attempts.push({ model, status: lastStatus, timeout: error?.name === 'TimeoutError' });
+
+        if (attempt + 1 < maxAttempts) {
+          await wait(1200);
+        }
+      }
+    }
   }
+
+  console.error('MINWAAT Gemini models exhausted:', JSON.stringify({
+    attempts,
+    lastError: lastResult?.error?.message || 'No provider error message'
+  }));
 
   return {
     ok: false,
     status: lastStatus,
-    result: lastResult
+    result: lastResult,
+    model: lastModel,
+    fallbackAttempted,
+    attempts
   };
 }
 
@@ -327,7 +362,9 @@ function geminiError(result, status) {
     return {
       error: message,
       code: 'AI_RATE_LIMIT',
-      retryable: true
+      retryable: true,
+      fallbackAttempted: Boolean(result?.fallbackAttempted),
+      modelsTried: Array.isArray(result?.attempts) ? result.attempts.map(item => item.model) : []
     };
   }
 
@@ -338,7 +375,9 @@ function geminiError(result, status) {
     return {
       error: message,
       code: 'AI_TEMPORARILY_BUSY',
-      retryable: true
+      retryable: true,
+      fallbackAttempted: Boolean(result?.fallbackAttempted),
+      modelsTried: Array.isArray(result?.attempts) ? result.attempts.map(item => item.model) : []
     };
   }
 
@@ -581,7 +620,8 @@ async function extractPageImages(input) {
 
   return json({
     pages: normalized,
-    model: MODEL
+    model: call.model || MODEL,
+    fallbackAttempted: call.fallbackAttempted || false
   });
 }
 
