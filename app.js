@@ -191,7 +191,10 @@ function aiFailureMessage(payload,response,fallback){
     return (ar?'رفض مزوّد الذكاء الاصطناعي الطلب. ':'The AI provider rejected the request. ')+[status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
   }
   if(response?.status>=500){
-    return (ar?'خادم مِنْواة لم يُرجع استجابة تشخيصية سليمة. رمز الخادم: HTTP ':'MINWAAT did not return a structured diagnostic response. Server status: HTTP ')+(response.status||'unknown')+'. هذا لا يثبت أن Google مزدحمة؛ افحصي سجلات Netlify Function وإعداد GEMINI_API_KEY لبيئة النشر الحالية.';
+    const message=ar
+      ?'خادم مِنْواة لم يُرجع استجابة تشخيصية سليمة. رمز الخادم: HTTP '+(response.status||'unknown')+'. هذا لا يثبت أن Google مزدحمة؛ راجعي سجلات Netlify Function وتأكدي من إعداد GEMINI_API_KEY في بيئة النشر الحالية.'
+      :'MINWAAT did not return a structured diagnostic response. Server status: HTTP '+(response.status||'unknown')+'. This does not prove Google is overloaded; check Netlify Function logs and confirm GEMINI_API_KEY is configured for the current deploy context.';
+    return message;
   }
   return reason||fallback;
 }
