@@ -259,7 +259,7 @@ async function fetchPublicPage(input) {
 }
 
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
-const GEMINI_REQUEST_TIMEOUT_MS = 12000;
+const GEMINI_REQUEST_TIMEOUT_MS = 14000;
 
 async function callGemini(body) {
   const models = [...new Set([MODEL, FALLBACK_MODEL].filter(Boolean))];
