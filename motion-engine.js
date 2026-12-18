@@ -51,7 +51,7 @@
     if (has(/electric circuit|electricity|current flow|voltage|resistor|الدائرة الكهربائية|دائرة كهربائية|كهربائ|التيار الكهربائي|تيار كهربائي|مقاومة كهربائية|مقاومات/)) return "circuit";
     if (explicit === "earth" || has(/earth structure|inner core|outer core|mantle|crust|باطن الأرض|طبقات الأرض|القشرة الأرضية|الوشاح|اللب الداخلي/)) return "earth";
     if (explicit === "map" || explicit === "battle-map" || has(/route|journey across|migration|مسار|هجرة|طريق|خريطة|معركة|حملة عسكرية/)) return "map";
-    if (explicit === "timeline" || has(/timeline|chronology|historical period|خط زمني|تسلسل زمني|تاريخ|حقبة|عام [0-9٠-٩]/)) return "timeline";
+    if (explicit === "timeline" || has(/timeline|chronology|historical period|الخط الزمني|التسلسل الزمني|خط زمني|تسلسل زمني|تاريخ|حقبة|عام [0-9٠-٩]/)) return "timeline";
     return "diagram";
   }
 
