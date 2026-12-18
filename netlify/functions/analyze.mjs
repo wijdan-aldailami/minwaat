@@ -61,7 +61,7 @@ function isPublicIPv4(address) {
 }
 
 async function resolvePublicIPv4(hostname) {
-  const host = hostname.toLowerCase().replace(/\\.$/, '');
+  const host = hostname.toLowerCase();
   if (
     !host ||
     host === 'localhost' ||
@@ -239,7 +239,7 @@ async function fetchPublicPage(input) {
         throw new Error('The page could not be opened (HTTP ' + result.status + ').');
       }
       const extracted = extractReadablePage(result.html, current.href);
-      if (extracted.text.replace(/\\s/g, '').length < MIN_TEXT) {
+      if (extracted.text.replace(/\s/g, '').length < MIN_TEXT) {
         throw new Error('The page did not contain enough readable text.');
       }
       return json({
