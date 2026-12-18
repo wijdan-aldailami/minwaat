@@ -52,8 +52,8 @@ jobs:
           assert.match(html, /motion-engine\.js/, 'HTML must load the native motion engine before app.js');
           assert.match(app, /window\.MinwaatMotionEngine\.render/, 'Video scene renderer must delegate to the native engine');
           assert.match(motion, /MotionEngine/, 'Native motion engine must be present');
-          assert.match(html, /local-journey\\.js/, 'HTML must load the source-only fallback builder');
-          assert.match(app, /window\\.MinwaatLocalBuilder\\.build/, 'Client must use local source fallback when AI analysis fails');
+          assert.match(html, /local-journey\.js/, 'HTML must load the source-only fallback builder');
+          assert.match(app, /window\.MinwaatLocalBuilder\.build/, 'Client must use local source fallback when AI analysis fails');
           assert.match(localBuilder, /localFallback: true/, 'Fallback journey must be explicitly marked');
           assert.match(analyze, /Public HTTPS page extraction does not require Gemini/, 'Public URL extraction must remain available without the AI key');
           assert.match(serviceWorkerText, /motion-engine\.js/, 'Service worker must cache the motion engine');
