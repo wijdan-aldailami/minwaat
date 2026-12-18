@@ -308,7 +308,7 @@ async function callGemini(body) {
           };
         }
 
-        const retryable = [429, 500, 502, 503, 504].includes(response.status);
+        const retryable = [404, 429, 500, 502, 503, 504].includes(response.status);
         if (!retryable) {
           return {
             ok: false, status: lastStatus, result: lastResult,
