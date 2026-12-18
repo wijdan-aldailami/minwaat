@@ -20,10 +20,12 @@ jobs:
           node-version: 22
       - name: Check JavaScript syntax
         run: |
+          node --check motion-engine.js
           node --check app.js
           node --check netlify/functions/analyze.mjs
           node --check netlify/functions/narrate.mjs
           node --check sw.js
+          node tests/motion-engine.test.mjs
       - name: Validate manifest and critical pipeline wiring
         run: |
           node --input-type=module <<'NODE'
@@ -32,15 +34,23 @@ jobs:
 
           const html = fs.readFileSync('index.html', 'utf8');
           const app = fs.readFileSync('app.js', 'utf8');
+          const motion = fs.readFileSync('motion-engine.js', 'utf8');
           const analyze = fs.readFileSync('netlify/functions/analyze.mjs', 'utf8');
           const narrate = fs.readFileSync('netlify/functions/narrate.mjs', 'utf8');
           const sw = fs.readFileSync('sw.js', 'utf8');
+          const serviceWorkerText = sw;
 
           JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
 
           const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
           assert.ok(ids.length > 0, 'HTML ID scan must find the page controls');
           assert.equal(ids.length, new Set(ids).size, 'HTML must not contain duplicate IDs');
+
+          assert.match(html, /motion-engine\.js/, 'HTML must load the native motion engine before app.js');
+          assert.match(app, /window\.MinwaatMotionEngine\.render/, 'Video scene renderer must delegate to the native engine');
+          assert.match(motion, /MotionEngine/, 'Native motion engine must be present');
+          assert.match(serviceWorkerText, /motion-engine\.js/, 'Service worker must cache the motion engine');
+          assert.match(app, /const sceneProgress=/, 'Animation must receive per-scene progress for correct motion timing');
 
           assert.match(app, /action:\s*'fetch_url'/, 'URL input must use the server page extractor');
           assert.match(analyze, /input\.action === 'fetch_url'/, 'Server must route URL extraction separately');
@@ -57,7 +67,7 @@ jobs:
           assert.match(narrate, /TTS_FALLBACK_TIMEOUT_MS = 15000/, 'TTS fallback must use a shorter bounded timeout');
           assert.match(narrate, /AbortSignal\.timeout\(index === 0 \? TTS_TIMEOUT_MS : TTS_FALLBACK_TIMEOUT_MS\)/, 'Speech generation must have bounded primary and fallback timeouts');
           assert.match(narrate, /AI_TEMPORARILY_BUSY/, 'Speech failures must return a classified diagnostic');
-          assert.match(sw, /minwaat-pro-v2/, 'Service-worker cache must be versioned to invalidate stale application files');
+          assert.match(sw, /minwaat-pro-v3/, 'Service-worker cache must be versioned to invalidate stale application files');
           assert.match(sw, /self\.skipWaiting\(\)/, 'Updated service worker must activate without waiting for old tabs to close');
           assert.match(sw, /self\.clients\.claim\(\)/, 'Updated service worker must claim open clients');
 
