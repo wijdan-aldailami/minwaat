@@ -48,7 +48,7 @@
     if (has(/photosynthesis|plant|chlorophyll|root|leaf|leaves|نبات|البناء الضوئي|التمثيل الضوئي|جذر|أوراق النبات/)) return "plant";
     if (has(/volcano|eruption|magma|lava|بركان|حمم|صهارة|ثوران/)) return "volcano";
     if (has(/\bcell\b|cellular|membrane|organelles|خلية|غشاء خلوي|عضيات/)) return "cell";
-    if (has(/electric circuit|electricity|current flow|voltage|resistor|دائرة كهربائية|كهرباء|تيار كهربائي|مقاومة كهربائية/)) return "circuit";
+    if (has(/electric circuit|electricity|current flow|voltage|resistor|الدائرة الكهربائية|دائرة كهربائية|كهربائ|التيار الكهربائي|تيار كهربائي|مقاومة كهربائية|مقاومات/)) return "circuit";
     if (explicit === "earth" || has(/earth structure|inner core|outer core|mantle|crust|باطن الأرض|طبقات الأرض|القشرة الأرضية|الوشاح|اللب الداخلي/)) return "earth";
     if (explicit === "map" || explicit === "battle-map" || has(/route|journey across|migration|مسار|هجرة|طريق|خريطة|معركة|حملة عسكرية/)) return "map";
     if (explicit === "timeline" || has(/timeline|chronology|historical period|خط زمني|تسلسل زمني|تاريخ|حقبة|عام [0-9٠-٩]/)) return "timeline";
