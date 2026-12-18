@@ -166,20 +166,34 @@ async function renderPdfPageJpeg(page){
 }
 
 function aiFailureMessage(payload,response,fallback){
-  if(payload?.code==='AI_NOT_CONFIGURED'||payload?.error==='AI_NOT_CONFIGURED')return tx('aiNotConfigured');
-  if(payload?.code==='URL_TRANSCRIPT_REQUIRED')return tx('urlNeedsTranscript');
-  if(payload?.code==='URL_FETCH_FAILED')return tx('urlFetchFailed');
-  if(response?.status===429||payload?.code==='AI_RATE_LIMIT')return tx('quotaError');
-  if(payload?.code==='AI_TEMPORARILY_BUSY'||(response?.status>=500)){
-    if(payload?.fallbackAttempted){
-      const models=Array.isArray(payload.modelsTried)?[...new Set(payload.modelsTried)].join(' → '):'';
-      return state.uiLang==='ar'
-        ? 'تعذّر الاتصال بخدمة Google حتى بعد تجربة النموذج الاحتياطي. لم تُنشأ الرحلة. '+(models?'النماذج التي جُرّبت: '+models:'')
-        : 'Google did not respond, even after trying the fallback model. No journey was created. '+(models?'Models tried: '+models:'');
-    }
-    return tx('aiBusy');
+  const code=payload?.code||'';
+  const status=Number(payload?.providerStatus||response?.status||0);
+  const ar=state.uiLang==='ar';
+  const models=Array.isArray(payload?.modelsTried)?[...new Set(payload.modelsTried)].join(' → '):'';
+  const stage=payload?.stage?String(payload.stage):'';
+  const reason=typeof payload?.error==='string'?payload.error:'';
+  if(code==='AI_NOT_CONFIGURED'||payload?.error==='AI_NOT_CONFIGURED')return tx('aiNotConfigured');
+  if(code==='URL_TRANSCRIPT_REQUIRED')return tx('urlNeedsTranscript');
+  if(code==='URL_FETCH_FAILED')return tx('urlFetchFailed');
+  if(code==='APP_RATE_LIMIT')return ar?'وصل مِنْواة إلى حد الطلبات المؤقت. انتظري عشر دقائق ثم أعيدي المحاولة.':'MINWAAT reached its temporary request limit. Wait ten minutes and retry.';
+  if(code==='AI_RATE_LIMIT'||(response?.status===429&&!code)){
+    const detail=[models?'النماذج: '+models:'',status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
+    return (ar?'وصلت خدمة Gemini إلى حد الاستخدام أو الحصة المتاحة. ':'Gemini usage quota or rate limit was reached. ')+detail;
   }
-  return payload?.error||fallback;
+  if(code==='AI_INVALID_RESPONSE'){
+    return (ar?'وصل رد غير مكتمل من النموذج في مرحلة ':'The model returned an invalid or incomplete response during ')+(stage||'processing')+'. '+(reason||fallback);
+  }
+  if(code==='AI_TEMPORARILY_BUSY'){
+    const detail=[models?'النماذج: '+models:'',stage?'المرحلة: '+stage:'',status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
+    return (ar?'تعذّر إكمال طلب الذكاء الاصطناعي بعد المحاولات المحدودة. ':'The AI request failed after bounded retries. ')+detail;
+  }
+  if(code==='AI_PROVIDER_ERROR'){
+    return (ar?'رفض مزوّد الذكاء الاصطناعي الطلب. ':'The AI provider rejected the request. ')+[status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
+  }
+  if(response?.status>=500){
+    return (ar?'خادم مِنْواة لم يُرجع استجابة تشخيصية سليمة. رمز الخادم: HTTP ':'MINWAAT did not return a structured diagnostic response. Server status: HTTP ')+(response.status||'unknown')+'. هذا لا يثبت أن Google مزدحمة؛ افحصي سجلات Netlify Function وإعداد GEMINI_API_KEY لبيئة النشر الحالية.';
+  }
+  return reason||fallback;
 }
 
 async function requestPdfOcrBatch(batch){
