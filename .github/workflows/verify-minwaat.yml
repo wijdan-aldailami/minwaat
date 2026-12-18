@@ -248,7 +248,7 @@ jobs:
             const recovered = await invoke('192.0.2.201');
             assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
             assert.equal(recovered.data.success, true);
-            assert.equal(recovered.data.model, 'gemini-3.8-flash-tts');
+            assert.equal(recovered.data.model, 'gemini-3.8-flash-lite-tts');
             assert.equal(recovered.data.fallbackAttempted, true);
             assert.ok(recovered.data.audioBase64.length > 50);
             assert.deepEqual(calls, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
