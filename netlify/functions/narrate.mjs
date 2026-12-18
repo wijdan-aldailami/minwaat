@@ -228,16 +228,15 @@ export default async function handler(request) {
         body: JSON.stringify({
           contents: [{
             parts: [{
-              text: `${style}\n\nNarration:\n${narration}`
+              text: narration,
+              speechMetadata: { style }
             }]
           }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: "Kore"
-                }
+                voice: "Kore"
               }
             }
           }

@@ -1,3 +1,7 @@
+import https from 'node:https';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+
 const MODEL = 'gemini-3.8-flash';
 const MAX_TEXT = 24000;
 const MIN_TEXT = 100;
@@ -29,6 +33,230 @@ function json(body, status = 200) {
 }
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const MAX_REMOTE_HTML_BYTES = 1500000;
+const MAX_REDIRECTS = 3;
+const FETCH_TIMEOUT_MS = 12000;
+
+function ipv4Number(address) {
+  if (isIP(address) !== 4) return null;
+  return address.split('.').reduce((value, part) => (value * 256) + Number(part), 0);
+}
+
+function isPublicIPv4(address) {
+  const value = ipv4Number(address);
+  if (value === null) return false;
+  const ranges = [
+    ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10],
+    ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+    ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24],
+    ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+    ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]
+  ];
+  return !ranges.some(([network, bits]) => {
+    const base = ipv4Number(network);
+    const mask = (0xffffffff << (32 - bits)) >>> 0;
+    return ((value >>> 0) & mask) === ((base >>> 0) & mask);
+  });
+}
+
+async function resolvePublicIPv4(hostname) {
+  const host = hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    isIP(host)
+  ) throw new Error('Blocked destination.');
+
+  const records = await lookup(host, { all: true, family: 4, verbatim: true });
+  const addresses = [...new Set(records.map(record => record.address))];
+  if (!addresses.length || addresses.some(address => !isPublicIPv4(address))) {
+    throw new Error('Blocked destination.');
+  }
+  return addresses.map(address => ({ address, family: 4 }));
+}
+
+function requestPublicHtml(url, addresses) {
+  return new Promise((resolve, reject) => {
+    const selected = addresses[0];
+    const req = https.request(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'text/html,application/xhtml+xml;q=0.9',
+        'Accept-Encoding': 'identity',
+        'User-Agent': 'MINWAAT-Learning-Reader/1.0'
+      },
+      lookup: (_hostname, options, callback) => {
+        if (options?.all) callback(null, addresses);
+        else callback(null, selected.address, selected.family);
+      },
+      servername: url.hostname,
+      timeout: FETCH_TIMEOUT_MS,
+      maxHeaderSize: 16384
+    }, response => {
+      const status = response.statusCode || 0;
+      const location = response.headers.location || '';
+      if ([301, 302, 303, 307, 308].includes(status) && location) {
+        response.resume();
+        resolve({ status, location });
+        return;
+      }
+      if (status !== 200) {
+        response.resume();
+        resolve({ status });
+        return;
+      }
+      const contentType = String(response.headers['content-type'] || '').toLowerCase();
+      const contentEncoding = String(response.headers['content-encoding'] || 'identity').toLowerCase();
+      if (
+        !(contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) ||
+        (contentEncoding !== 'identity' && contentEncoding !== '')
+      ) {
+        response.resume();
+        resolve({ status, unsupported: true });
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        size += Buffer.byteLength(chunk, 'utf8');
+        if (size > MAX_REMOTE_HTML_BYTES) {
+          req.destroy(new Error('Page is too large.'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => resolve({ status, html: chunks.join('') }));
+      response.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Page request timed out.')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function decodeHtmlEntities(value) {
+  const named = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+    ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“',
+    rdquo: '”', hellip: '…', copy: '©', reg: '®'
+  };
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+    if (entity[0] === '#') {
+      const hex = entity[1]?.toLowerCase() === 'x';
+      const number = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+      if (!Number.isFinite(number) || number < 0 || number > 0x10ffff) return '';
+      try { return String.fromCodePoint(number); } catch { return ''; }
+    }
+    return named[entity.toLowerCase()] ?? match;
+  });
+}
+
+function extractReadablePage(html, url) {
+  const title = decodeHtmlEntities(
+    html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || ''
+  ).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+
+  const description = (() => {
+    const tags = [...html.matchAll(/<meta\b[^>]*>/gi)].map(match => match[0]);
+    for (const tag of tags) {
+      const label = tag.match(/\b(?:name|property)\s*=\s*["'](?:description|og:description)["']/i);
+      const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+      if (label && content) return decodeHtmlEntities(content[1]).trim();
+    }
+    return '';
+  })();
+
+  const focused = html.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i)?.[1]
+    || html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]
+    || html;
+  const withoutNoise = focused
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|nav|footer|header|aside|form|button|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
+    .replace(/<\/(p|div|section|article|h[1-6]|li|tr|blockquote)>/gi, '\n')
+    .replace(/<li\b[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, ' ');
+  const bodyText = decodeHtmlEntities(withoutNoise)
+    .replace(/[\t\r ]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const text = [title, description, bodyText].filter(Boolean).join('\n\n').slice(0, MAX_TEXT);
+  return { title: title || new URL(url).hostname, text };
+}
+
+async function fetchPublicPage(input) {
+  if (input.consent !== true) {
+    return json({ error: 'Consent is required before page retrieval.' }, 400);
+  }
+  let current;
+  try {
+    if (typeof input.url !== 'string' || input.url.length > 2048) throw new Error('Invalid URL.');
+    current = new URL(input.url);
+    if (
+      current.protocol !== 'https:' ||
+      current.username ||
+      current.password ||
+      (current.port && current.port !== '443')
+    ) throw new Error('Only public HTTPS pages are supported.');
+  } catch {
+    return json({ error: 'Please provide a valid public HTTPS page.', code: 'URL_FETCH_FAILED' }, 400);
+  }
+
+  const isYouTube = host => host === 'youtu.be' || host === 'youtube.com' ||
+    host.endsWith('.youtube.com') || host === 'youtube-nocookie.com' ||
+    host.endsWith('.youtube-nocookie.com');
+  if (isYouTube(current.hostname.toLowerCase())) {
+    return json({
+      error: 'A video transcript is required for this source.',
+      code: 'URL_TRANSCRIPT_REQUIRED'
+    }, 422);
+  }
+
+  try {
+    for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
+      if (current.protocol !== 'https:' || current.username || current.password ||
+          (current.port && current.port !== '443') || isYouTube(current.hostname.toLowerCase())) {
+        if (isYouTube(current.hostname.toLowerCase())) {
+          return json({ error: 'A video transcript is required.', code: 'URL_TRANSCRIPT_REQUIRED' }, 422);
+        }
+        return json({ error: 'Redirect destination is not supported.', code: 'URL_FETCH_FAILED' }, 422);
+      }
+      const addresses = await resolvePublicIPv4(current.hostname);
+      const result = await requestPublicHtml(current, addresses);
+      if (result.location) {
+        if (redirect === MAX_REDIRECTS) throw new Error('Too many redirects.');
+        current = new URL(result.location, current);
+        continue;
+      }
+      if (result.unsupported) throw new Error('This link does not return a readable HTML page.');
+      if (result.status !== 200 || typeof result.html !== 'string') {
+        throw new Error('The page could not be opened (HTTP ' + result.status + ').');
+      }
+      const extracted = extractReadablePage(result.html, current.href);
+      if (extracted.text.replace(/\s/g, '').length < MIN_TEXT) {
+        throw new Error('The page did not contain enough readable text.');
+      }
+      return json({
+        title: extracted.title,
+        text: extracted.text,
+        sourceUrl: current.href
+      });
+    }
+  } catch (error) {
+    console.error('MINWAAT public page extraction failed:', error?.message || error);
+    return json({
+      error: 'Could not extract readable text from this public page.',
+      code: 'URL_FETCH_FAILED'
+    }, 422);
+  }
+  return json({ error: 'Page retrieval failed.', code: 'URL_FETCH_FAILED' }, 422);
+}
 
 async function callGemini(body) {
   let lastResult = {};
@@ -651,6 +879,10 @@ export default async (request) => {
     return json({
       error: 'Invalid request body.'
     }, 400);
+  }
+
+  if (input.action === 'fetch_url') {
+    return fetchPublicPage(input);
   }
 
   if (input.action === 'extract') {
