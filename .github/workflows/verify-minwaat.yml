@@ -49,8 +49,12 @@ jobs:
           assert.match(narrate, /voice:\s*"Kore"/, 'TTS must use the current Gemini 3.8 voice schema');
           assert.match(app, /const resumePromise=audioCtx\.resume\(\);\s*const blob=await generateTTS\(\)/, 'Export must unlock audio before awaiting TTS');
           assert.match(app, /source\.connect\(destination\)/, 'Export must attach the generated audio track');
+          assert.match(analyze, /GEMINI_REQUEST_TIMEOUT_MS = 12000/, 'Journey requests must stay within a bounded Netlify execution budget');
+          assert.match(narrate, /FALLBACK_TTS_MODEL/, 'Speech generation must have a fallback model');
+          assert.match(narrate, /AbortSignal\.timeout\(TTS_TIMEOUT_MS\)/, 'Speech generation must have a bounded request timeout');
+          assert.match(narrate, /AI_TEMPORARILY_BUSY/, 'Speech failures must return a classified diagnostic');
 
-          console.log('Manifest, HTML IDs, URL extraction, TTS schema, and audiovisual export wiring passed.');
+          console.log('Manifest, HTML IDs, URL extraction, TTS schema, fallbacks, bounded request budgets, and audiovisual export wiring passed.');
           NODE
 
       - name: Smoke-test public page extraction and URL guards
@@ -189,4 +193,93 @@ jobs:
           }
 
           console.log('Primary-to-fallback recovery and explicit all-models-busy diagnostics passed.');
+          NODE
+
+
+      - name: Test Gemini TTS fallback and diagnostics without a live API key
+        env:
+          GEMINI_API_KEY: ci-test-placeholder
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import narrate from './netlify/functions/narrate.mjs';
+
+          async function invoke(ip) {
+            const request = new Request('https://minwaat-ci.invalid/.netlify/functions/narrate', {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                'x-nf-client-connection-ip': ip
+              },
+              body: JSON.stringify({
+                text: 'This is a test narration used only to verify the audio fallback route.',
+                language: 'en',
+                sourceLanguage: 'en'
+              })
+            });
+            const response = await narrate(request);
+            return { status: response.status, data: await response.json() };
+          }
+
+          const realFetch = globalThis.fetch;
+          let calls = [];
+          globalThis.fetch = async (url) => {
+            const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
+            calls.push(model);
+            if (model === 'gemini-3.8-flash-lite-tts') {
+              return new Response(JSON.stringify({ error: { message: 'simulated TTS overload' } }), { status: 503 });
+            }
+            return new Response(JSON.stringify({
+              candidates: [{
+                content: {
+                  parts: [{
+                    inlineData: {
+                      mimeType: 'audio/pcm;rate=24000',
+                      data: 'AQIDBA=='
+                    }
+                  }]
+                }
+              }]
+            }), { status: 200 });
+          };
+
+          try {
+            const recovered = await invoke('192.0.2.201');
+            assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+            assert.equal(recovered.data.success, true);
+            assert.equal(recovered.data.model, 'gemini-3.8-flash-tts');
+            assert.equal(recovered.data.fallbackAttempted, true);
+            assert.ok(recovered.data.audioBase64.length > 50);
+            assert.deepEqual(calls, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+
+            calls = [];
+            globalThis.fetch = async (url) => {
+              const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
+              calls.push(model);
+              return new Response(JSON.stringify({ error: { message: 'simulated TTS overload' } }), { status: 503 });
+            };
+            const exhausted = await invoke('192.0.2.202');
+            assert.equal(exhausted.status, 503);
+            assert.equal(exhausted.data.code, 'AI_TEMPORARILY_BUSY');
+            assert.equal(exhausted.data.stage, 'speech-generation');
+            assert.equal(exhausted.data.fallbackAttempted, true);
+            assert.deepEqual(exhausted.data.modelsTried, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+            assert.deepEqual(calls, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+
+            calls = [];
+            globalThis.fetch = async () => {
+              calls.push('403');
+              return new Response(JSON.stringify({ error: { message: 'simulated invalid key' } }), { status: 403 });
+            };
+            const rejected = await invoke('192.0.2.203');
+            assert.equal(rejected.status, 502);
+            assert.equal(rejected.data.code, 'AI_PROVIDER_ERROR');
+            assert.equal(rejected.data.providerStatus, 403);
+            assert.equal(rejected.data.fallbackAttempted, false);
+            assert.equal(calls.length, 1);
+          } finally {
+            globalThis.fetch = realFetch;
+          }
+
+          console.log('TTS fallback recovery, exhausted-provider diagnostics, and non-retryable auth handling passed.');
           NODE
