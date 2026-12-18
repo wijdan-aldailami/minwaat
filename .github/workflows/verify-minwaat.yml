@@ -49,8 +49,9 @@ jobs:
           assert.match(narrate, /voice:\s*"Kore"/, 'TTS must use the current Gemini 3.8 voice schema');
           assert.match(app, /const resumePromise=audioCtx\.resume\(\);\s*const blob=await generateTTS\(\)/, 'Export must unlock audio before awaiting TTS');
           assert.match(app, /source\.connect\(destination\)/, 'Export must attach the generated audio track');
-          assert.match(analyze, /GEMINI_REQUEST_TIMEOUT_MS = 12000/, 'Journey requests must stay within a bounded Netlify execution budget');
+          assert.match(analyze, /GEMINI_REQUEST_TIMEOUT_MS = 14000/, 'Journey requests must stay within a bounded Netlify execution budget');
           assert.match(narrate, /FALLBACK_TTS_MODEL/, 'Speech generation must have a fallback model');
+          assert.match(narrate, /TTS_FALLBACK_TIMEOUT_MS = 15000/, 'TTS fallback must use a shorter bounded timeout');
           assert.match(narrate, /AbortSignal\.timeout\(TTS_TIMEOUT_MS\)/, 'Speech generation must have a bounded request timeout');
           assert.match(narrate, /AI_TEMPORARILY_BUSY/, 'Speech failures must return a classified diagnostic');
 
@@ -226,7 +227,7 @@ jobs:
           globalThis.fetch = async (url) => {
             const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
             calls.push(model);
-            if (model === 'gemini-3.8-flash-lite-tts') {
+            if (model === 'gemini-3.8-flash-tts') {
               return new Response(JSON.stringify({ error: { message: 'simulated TTS overload' } }), { status: 503 });
             }
             return new Response(JSON.stringify({
@@ -250,7 +251,7 @@ jobs:
             assert.equal(recovered.data.model, 'gemini-3.8-flash-tts');
             assert.equal(recovered.data.fallbackAttempted, true);
             assert.ok(recovered.data.audioBase64.length > 50);
-            assert.deepEqual(calls, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+            assert.deepEqual(calls, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 
             calls = [];
             globalThis.fetch = async (url) => {
@@ -263,8 +264,8 @@ jobs:
             assert.equal(exhausted.data.code, 'AI_TEMPORARILY_BUSY');
             assert.equal(exhausted.data.stage, 'speech-generation');
             assert.equal(exhausted.data.fallbackAttempted, true);
-            assert.deepEqual(exhausted.data.modelsTried, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
-            assert.deepEqual(calls, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+            assert.deepEqual(exhausted.data.modelsTried, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+            assert.deepEqual(calls, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 
             calls = [];
             globalThis.fetch = async () => {
