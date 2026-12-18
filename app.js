@@ -262,7 +262,7 @@ function sourcePayload(){
   if(type==='pdf'){
     if(!state.file)throw new Error(tx('noText'));
     text=state.extractedText||'';
-    name=state.file.name;
+    name=state.file.name.replace(/\\.pdf$/i,'').trim()||state.file.name;
   }else if(type==='text'){
     text=$('#sourceText').value.trim();
     name=state.uiLang==='ar'?'نص مضاف يدوياً':'Pasted lesson';
@@ -279,7 +279,7 @@ function sourcePayload(){
   if(!$('#aiConsent').checked)throw new Error(tx('consentRequired'));
   return {text,sourceName:name,sourceType:type,url,pages:type==='pdf'?(state.pdfPages||0):0,language:state.learnLang,consent:true};
 }
-function normalizeCourse(raw,source){const bilingual=v=>typeof v==='string'?{ar:v,en:v}:v;return {id:crypto.randomUUID(),title:bilingual(raw.title||source.sourceName),subject:bilingual(raw.subject||''),level:raw.level||'',overview:bilingual(raw.overview||''),recommendation:['read','visual','video'].includes(raw.recommendation)?raw.recommendation:'read',visualType:raw.visualType||'diagram',sections:(raw.sections||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),explanation:bilingual(s.explanation),bullets:bilingual(s.bullets||[]),evidence:bilingual(s.evidence||''),pages:Array.isArray(s.pages)?s.pages:[]})),scenes:(raw.scenes||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),narration:bilingual(s.narration),visualDescription:bilingual(s.visualDescription),sourceEvidence:bilingual(s.sourceEvidence||''),visualType:s.visualType||raw.visualType||'diagram',pages:Array.isArray(s.pages)?s.pages:[]})),quiz:(raw.quiz||[]).slice(0,10).map(q=>({...q,question:bilingual(q.question),options:bilingual(q.options),concept:bilingual(q.concept),explanation:bilingual(q.explanation),pages:Array.isArray(q.pages)?q.pages:[]})),source:{name:source.sourceName,type:source.sourceType,pages:source.pages||0,url:source.url||'',language:state.learnLang,text:source.text.slice(0,24000)},generatedLanguage:state.learnLang,isDemo:false,localFallback:raw.localFallback===true};}
+function normalizeCourse(raw,source){const bilingual=v=>typeof v==='string'?{ar:v,en:v}:v;const safeTitle=source.sourceType==='pdf'?(source.sourceName||raw.title): (raw.title||source.sourceName);return {id:crypto.randomUUID(),title:bilingual(safeTitle),subject:bilingual(raw.subject||''),level:raw.level||'',overview:bilingual(raw.overview||''),recommendation:['read','visual','video'].includes(raw.recommendation)?raw.recommendation:'read',visualType:raw.visualType||'diagram',sections:(raw.sections||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),explanation:bilingual(s.explanation),bullets:bilingual(s.bullets||[]),evidence:bilingual(s.evidence||''),pages:Array.isArray(s.pages)?s.pages:[]})),scenes:(raw.scenes||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),narration:bilingual(s.narration),visualDescription:bilingual(s.visualDescription),sourceEvidence:bilingual(s.sourceEvidence||''),visualType:s.visualType||raw.visualType||'diagram',pages:Array.isArray(s.pages)?s.pages:[]})),quiz:(raw.quiz||[]).slice(0,10).map(q=>({...q,question:bilingual(q.question),options:bilingual(q.options),concept:bilingual(q.concept),explanation:bilingual(q.explanation),pages:Array.isArray(q.pages)?q.pages:[]})),source:{name:source.sourceName,type:source.sourceType,pages:source.pages||0,url:source.url||'',language:state.learnLang,text:source.text.slice(0,24000)},generatedLanguage:state.learnLang,isDemo:false,localFallback:raw.localFallback===true};}
 async function analyzeSource(){
   let source;
   try{source=sourcePayload();}catch(e){showToast(e.message);return;}
@@ -341,6 +341,30 @@ async function analyzeSource(){
     openJourney(course);
   }catch(e){
     setBusy(false);
+    // Never strand a readable source because the remote AI provider failed.
+    // Fall back locally for provider, network, OCR, and malformed-response errors.
+    if(source&&String(source.text||'').trim().length>=100&&window.MinwaatLocalBuilder){
+      try{
+        const fallbackSource={
+          ...source,
+          sourceName:source.sourceName|| (state.uiLang==='ar'?'مصدر تعليمي':'Learning source')
+        };
+        const localCourse=normalizeCourse(
+          window.MinwaatLocalBuilder.build(fallbackSource,state.learnLang),
+          fallbackSource
+        );
+        localCourse.localFallback=true;
+        setBusy(false);
+        showToast(state.uiLang==='ar'
+          ?'تعذر التحليل الذكي؛ أنشأت مِنْواة رحلة محلية من نص مصدرك. لم تُضف معلومات من خارجه.'
+          :'AI analysis failed; MINWAAT built a local journey from your source text without adding outside facts.');
+        openJourney(localCourse);
+        return;
+      }catch(localError){
+        console.error('MINWAAT local fallback failed:',localError);
+      }
+    }
+    console.error('MINWAAT source processing failed:',e);
     showToast(e.message||tx('aiError'));
   }
 }
