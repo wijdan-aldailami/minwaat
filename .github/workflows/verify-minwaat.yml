@@ -37,7 +37,8 @@ jobs:
 
           JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
 
-          const ids = [...html.matchAll(/\\bid=["']([^"']+)["']/g)].map(match => match[1]);
+          const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
+          assert.ok(ids.length > 0, 'HTML ID scan must find the page controls');
           assert.equal(ids.length, new Set(ids).size, 'HTML must not contain duplicate IDs');
 
           assert.match(app, /action:\s*'fetch_url'/, 'URL input must use the server page extractor');
