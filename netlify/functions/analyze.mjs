@@ -879,7 +879,8 @@ Only the supplied transcript/text is provided.
 
   return json({
     course,
-    model: MODEL
+    model: call.model || MODEL,
+    fallbackAttempted: call.fallbackAttempted || false
   });
 }
 
