@@ -103,3 +103,90 @@ jobs:
 
           console.log('Public page fetch, YouTube transcript requirement, and private/insecure URL rejection passed.');
           NODE
+
+      - name: Test Gemini overload fallback without a live API key
+        env:
+          GEMINI_API_KEY: ci-test-placeholder
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import analyze from './netlify/functions/analyze.mjs';
+
+          const course = {
+            title: 'Test journey',
+            subject: 'Testing',
+            level: 'Beginner',
+            overview: 'A short test journey.',
+            recommendation: 'read',
+            visualType: 'diagram',
+            sections: [
+              { title: 'One', explanation: 'First concept.', bullets: ['A'], evidence: 'Test source.' },
+              { title: 'Two', explanation: 'Second concept.', bullets: ['B'], evidence: 'Test source.' }
+            ],
+            scenes: [
+              { title: 'Scene one', narration: 'First narration.', visualDescription: 'A simple diagram.' },
+              { title: 'Scene two', narration: 'Second narration.', visualDescription: 'Another diagram.' }
+            ],
+            quiz: [
+              { question: 'Question one?', options: ['A', 'B'], correctIndex: 0, concept: 'One', explanation: 'A is correct.' },
+              { question: 'Question two?', options: ['A', 'B'], correctIndex: 1, concept: 'Two', explanation: 'B is correct.' }
+            ]
+          };
+
+          async function invoke(ip) {
+            const request = new Request('https://minwaat-ci.invalid/.netlify/functions/analyze', {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                'x-nf-client-connection-ip': ip
+              },
+              body: JSON.stringify({
+                consent: true,
+                sourceType: 'text',
+                sourceName: 'CI fallback test',
+                language: 'en',
+                text: 'This is a sufficiently long test source used to verify the model fallback path when the primary Google Gemini service is unavailable.'
+              })
+            });
+            const response = await analyze(request);
+            return { status: response.status, data: await response.json() };
+          }
+
+          const realFetch = globalThis.fetch;
+          let calls = [];
+          globalThis.fetch = async (url) => {
+            const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
+            calls.push(model);
+            if (model === 'gemini-3.8-flash') {
+              return new Response(JSON.stringify({ error: { message: 'simulated overload' } }), { status: 503 });
+            }
+            return new Response(JSON.stringify({
+              candidates: [{ content: { parts: [{ text: JSON.stringify(course) }] } }]
+            }), { status: 200 });
+          };
+
+          try {
+            const recovered = await invoke('192.0.2.101');
+            assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+            assert.equal(recovered.data.model, 'gemini-3.5-flash-lite');
+            assert.equal(recovered.data.fallbackAttempted, true);
+            assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+
+            calls = [];
+            globalThis.fetch = async (url) => {
+              const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
+              calls.push(model);
+              return new Response(JSON.stringify({ error: { message: 'simulated overload' } }), { status: 503 });
+            };
+            const exhausted = await invoke('192.0.2.102');
+            assert.equal(exhausted.status, 503);
+            assert.equal(exhausted.data.code, 'AI_TEMPORARILY_BUSY');
+            assert.equal(exhausted.data.fallbackAttempted, true);
+            assert.deepEqual(exhausted.data.modelsTried, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+            assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite']);
+          } finally {
+            globalThis.fetch = realFetch;
+          }
+
+          console.log('Primary-to-fallback recovery and explicit all-models-busy diagnostics passed.');
+          NODE
