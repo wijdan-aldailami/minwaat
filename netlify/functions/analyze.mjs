@@ -145,7 +145,7 @@ function decodeHtmlEntities(value) {
     ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“',
     rdquo: '”', hellip: '…', copy: '©', reg: '®'
   };
-  return value.replace(/&(#x[0-9a-f]+|#\\d+|[a-z]+);/gi, (match, entity) => {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
     if (entity[0] === '#') {
       const hex = entity[1]?.toLowerCase() === 'x';
       const number = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
@@ -158,30 +158,35 @@ function decodeHtmlEntities(value) {
 
 function extractReadablePage(html, url) {
   const title = decodeHtmlEntities(
-    html.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || ''
-  ).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 180);
+    html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || ''
+  ).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
 
-  const description = decodeHtmlEntities(
-    html.match(/<meta\\b[^>]*(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']*)["'][^>]*>/i)?.[1] || ''
-  ).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+  const description = (() => {
+    const tags = [...html.matchAll(/<meta\b[^>]*>/gi)].map(match => match[0]);
+    for (const tag of tags) {
+      const label = tag.match(/\b(?:name|property)\s*=\s*["'](?:description|og:description)["']/i);
+      const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+      if (label && content) return decodeHtmlEntities(content[1]).trim();
+    }
+    return '';
+  })();
 
-  const focused = html.match(/<(?:article|main)\\b[^>]*>([\\s\\S]*?)<\\/(?:article|main)>/i)?.[1]
-    || html.match(/<body\\b[^>]*>([\\s\\S]*?)<\\/body>/i)?.[1]
+  const focused = html.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i)?.[1]
+    || html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]
     || html;
   const withoutNoise = focused
-    .replace(/<!--[\\s\\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe|nav|footer|header|aside|form|button|template)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ')
-    .replace(/<(br|hr)\\b[^>]*>/gi, '\\n')
-    .replace(/<\\/(p|div|section|article|h[1-6]|li|tr|blockquote)>/gi, '\\n')
-    .replace(/<li\\b[^>]*>/gi, '• ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|nav|footer|header|aside|form|button|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
+    .replace(/<\/(p|div|section|article|h[1-6]|li|tr|blockquote)>/gi, '\n')
+    .replace(/<li\b[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, ' ');
   const bodyText = decodeHtmlEntities(withoutNoise)
-    .replace(/[\\t\\r ]+/g, ' ')
-    .replace(/ *\\n */g, '\\n')
-    .replace(/\\n{3,}/g, '\\n\\n')
+    .replace(/[\t\r ]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
-  const parts = [title, description, bodyText].filter(Boolean);
-  const text = parts.join('\\n\\n').slice(0, MAX_TEXT);
+  const text = [title, description, bodyText].filter(Boolean).join('\n\n').slice(0, MAX_TEXT);
   return { title: title || new URL(url).hostname, text };
 }
 
