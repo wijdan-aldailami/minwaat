@@ -259,7 +259,7 @@ async function fetchPublicPage(input) {
 }
 
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
-const GEMINI_REQUEST_TIMEOUT_MS = 18000;
+const GEMINI_REQUEST_TIMEOUT_MS = 12000;
 
 async function callGemini(body) {
   const models = [...new Set([MODEL, FALLBACK_MODEL].filter(Boolean))];
@@ -363,6 +363,7 @@ function geminiError(result, status) {
       error: message,
       code: 'AI_RATE_LIMIT',
       retryable: true,
+      providerStatus: status,
       fallbackAttempted: Boolean(result?.fallbackAttempted),
       modelsTried: Array.isArray(result?.attempts) ? [...new Set(result.attempts.map(item => item.model))] : []
     };
@@ -376,6 +377,7 @@ function geminiError(result, status) {
       error: message,
       code: 'AI_TEMPORARILY_BUSY',
       retryable: true,
+      providerStatus: status,
       fallbackAttempted: Boolean(result?.fallbackAttempted),
       modelsTried: Array.isArray(result?.attempts) ? [...new Set(result.attempts.map(item => item.model))] : []
     };
@@ -384,7 +386,10 @@ function geminiError(result, status) {
   return {
     error: message,
     code: 'AI_PROVIDER_ERROR',
-    retryable: false
+    providerStatus: status,
+    retryable: false,
+    fallbackAttempted: Boolean(result?.fallbackAttempted),
+    modelsTried: Array.isArray(result?.attempts) ? [...new Set(result.attempts.map(item => item.model))] : []
   };
 }
 
@@ -565,7 +570,9 @@ async function extractPageImages(input) {
 
   if (!output) {
     return json({
-      error: 'The document reader returned an empty result. Please retry.'
+      error: 'The document reader returned an empty result. Please retry.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'pdf-reading'
     }, 502);
   }
 
@@ -580,13 +587,17 @@ async function extractPageImages(input) {
     parsed = JSON.parse(output);
   } catch {
     return json({
-      error: 'The document reader returned an invalid structured response.'
+      error: 'The document reader returned an invalid structured response.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'pdf-reading'
     }, 502);
   }
 
   if (!Array.isArray(parsed.pages)) {
     return json({
-      error: 'The document reader did not return page-by-page content.'
+      error: 'The document reader did not return page-by-page content.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'pdf-reading'
     }, 502);
   }
 
@@ -826,7 +837,9 @@ Only the supplied transcript/text is provided.
 
   if (!output) {
     return json({
-      error: 'The model returned an empty response. Please retry.'
+      error: 'The model returned an empty response. Please retry.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'journey-generation'
     }, 502);
   }
 
@@ -841,7 +854,9 @@ Only the supplied transcript/text is provided.
     course = JSON.parse(output);
   } catch {
     return json({
-      error: 'The model returned invalid JSON. Please retry with a shorter source.'
+      error: 'The model returned invalid JSON. Please retry with a shorter source.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'journey-generation'
     }, 502);
   }
 
@@ -852,7 +867,9 @@ Only the supplied transcript/text is provided.
     !Array.isArray(course.quiz)
   ) {
     return json({
-      error: 'The learning journey is incomplete. Please retry.'
+      error: 'The learning journey is incomplete. Please retry.',
+      code: 'AI_INVALID_RESPONSE',
+      stage: 'journey-generation'
     }, 502);
   }
 
@@ -898,7 +915,9 @@ export default async (request) => {
 
   if (rateLimited(request)) {
     return json({
-      error: 'Request limit reached. Please wait a few minutes before trying again.'
+      error: 'MINWAAT request limit reached. Please wait ten minutes before trying again.',
+      code: 'APP_RATE_LIMIT',
+      retryable: true
     }, 429);
   }
 
