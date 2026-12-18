@@ -307,8 +307,8 @@ async function analyzeSource(){
           $('#busyText').textContent=tx('pdfOcrProgress')+' '+current+' / '+total;
         });
       }catch(ocrError){
-        const nativePages=(state.pdfPageTexts||[]).map((page,index)=>'[صفحة '+(index+1)+']\\n'+String(page||'')).join('\\n\\n');
-        if(nativePages.replace(/\\s/g,'').length<100)throw ocrError;
+        const nativePages=(state.pdfPageTexts||[]).map((page,index)=>'[صفحة '+(index+1)+']\n'+String(page||'')).join('\n\n');
+        if(nativePages.replace(/\s/g,'').length<100)throw ocrError;
         source.text=nativePages.slice(0,24000);
         source.localOcrFallback=true;
         showToast(state.uiLang==='ar'?'تعذرت قراءة بعض الصفحات المصوّرة؛ سأستخدم النص القابل للاستخراج فقط.':'Some scanned pages could not be read; only extractable PDF text will be used.');
