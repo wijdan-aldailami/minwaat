@@ -364,7 +364,7 @@ function geminiError(result, status) {
       code: 'AI_RATE_LIMIT',
       retryable: true,
       fallbackAttempted: Boolean(result?.fallbackAttempted),
-      modelsTried: Array.isArray(result?.attempts) ? result.attempts.map(item => item.model) : []
+      modelsTried: Array.isArray(result?.attempts) ? [...new Set(result.attempts.map(item => item.model))] : []
     };
   }
 
@@ -377,7 +377,7 @@ function geminiError(result, status) {
       code: 'AI_TEMPORARILY_BUSY',
       retryable: true,
       fallbackAttempted: Boolean(result?.fallbackAttempted),
-      modelsTried: Array.isArray(result?.attempts) ? result.attempts.map(item => item.model) : []
+      modelsTried: Array.isArray(result?.attempts) ? [...new Set(result.attempts.map(item => item.model))] : []
     };
   }
 
