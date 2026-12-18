@@ -357,7 +357,7 @@ function drawEarthCanvas(ctx,focus,lang){const cx=390,cy=350,r=205;
   ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx,cy-r);ctx.moveTo(cx,cy);ctx.lineTo(cx,cy+r);ctx.strokeStyle='#f7e5c8';ctx.lineWidth=3;ctx.stroke();
   const names=lang==='ar'?['القشرة الأرضية','الوشاح','اللب الخارجي','اللب الداخلي']:['Crust','Mantle','Outer core','Inner core'];const desc=lang==='ar'?['غلاف صخري رقيق','صخور حارة لدنة','حديد ونيكل سائلان','حديد ونيكل صلبان']:['Thin rocky shell','Hot flowing rock','Liquid iron & nickel','Solid iron & nickel'];
   const y=[190,290,390,490];names.forEach((n,i)=>{const active=focus===i;ctx.strokeStyle=active?'#ffe3aa':'#b9c2bd';ctx.lineWidth=active?4:1.5;ctx.beginPath();ctx.moveTo(585,y[i]);ctx.lineTo(700,y[i]);ctx.stroke();ctx.fillStyle=active?'#f4ce8e':'#d9e0dc';ctx.font=`${active?'700':'500'} 24px ${lang==='ar'?"'IBM Plex Sans Arabic'":"'DM Sans'"}`;ctx.textAlign=lang==='ar'?'right':'left';ctx.fillText(n,lang==='ar'?1190:710,y[i]-4);ctx.fillStyle='#b5c4c3';ctx.font=`15px ${lang==='ar'?"'IBM Plex Sans Arabic'":"'DM Sans'"}`;ctx.fillText(desc[i],lang==='ar'?1190:710,y[i]+22);});}
-function drawSceneCanvas(canvas,sceneIndex,progress,course){const ctx=canvas.getContext('2d');const w=canvas.width,h=canvas.height;const scenes=course.scenes||[];const scene=scenes[sceneIndex]||scenes[0]||{};const lang=state.learnLang;const title=loc(scene.title)||loc(course.title);const narration=loc(scene.narration)||loc(course.overview);const type=scene.visualType||course.visualType||'diagram';
+function drawSceneCanvas(canvas,sceneIndex,progress,course){if(window.MinwaatMotionEngine&&typeof window.MinwaatMotionEngine.render==='function'){window.MinwaatMotionEngine.render(canvas,sceneIndex,progress,course,state.learnLang);return;}const ctx=canvas.getContext('2d');const w=canvas.width,h=canvas.height;const scenes=course.scenes||[];const scene=scenes[sceneIndex]||scenes[0]||{};const lang=state.learnLang;const title=loc(scene.title)||loc(course.title);const narration=loc(scene.narration)||loc(course.overview);const type=scene.visualType||course.visualType||'diagram';
   const bg=ctx.createLinearGradient(0,0,w,h);bg.addColorStop(0,'#101f29');bg.addColorStop(.56,'#243d48');bg.addColorStop(1,'#101b25');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
   // Soft atmospheric light and fine technical grid.
   const glow=ctx.createRadialGradient(410,320,10,410,320,510);glow.addColorStop(0,'#b98a5540');glow.addColorStop(1,'#b98a5500');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
@@ -460,7 +460,7 @@ async function playNativeNarration(){
       const elapsed=Math.min(duration,audioCtx.currentTime-audioStart);
       while(ix<timing.length-1&&elapsed>timing[ix].end)ix++;
       const progress=duration?Math.min(1,elapsed/duration):1;
-      drawSceneCanvas($('#videoCanvas'),ix,progress,state.course);
+      const segment=timing[ix]||{start:0,end:duration};const sceneProgress=Math.max(0,Math.min(1,(elapsed-segment.start)/Math.max(0.001,segment.end-segment.start)));drawSceneCanvas($('#videoCanvas'),ix,sceneProgress,state.course);
       updateVideoUI(ix,progress);
       state.animationFrame=requestAnimationFrame(paint);
     };
@@ -540,7 +540,7 @@ async function exportNarratedVideo(){
       const elapsed=Math.min(duration,audioCtx.currentTime-audioStart);
       while(index<timing.length-1&&elapsed>timing[index].end)index++;
       const progress=duration?elapsed/duration:1;
-      drawSceneCanvas(canvas,index,progress,state.course);
+      const segment=timing[index]||{start:0,end:duration};const sceneProgress=Math.max(0,Math.min(1,(elapsed-segment.start)/Math.max(0.001,segment.end-segment.start)));drawSceneCanvas(canvas,index,sceneProgress,state.course);
       updateVideoUI(index,progress);
       if(recorder.state==='recording')raf=requestAnimationFrame(paint);
     }
