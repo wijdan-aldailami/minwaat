@@ -4,10 +4,13 @@ const TTS_MODEL =
 const TEXT_MODEL =
   process.env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
 
+const FALLBACK_TEXT_MODEL =
+  process.env.GEMINI_TEXT_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+
 const FALLBACK_TTS_MODEL =
   process.env.GEMINI_TTS_FALLBACK_MODEL || "gemini-3.8-flash-lite-tts";
 
-const TRANSLATION_TIMEOUT_MS = 10000;
+const TRANSLATION_TIMEOUT_MS = 8000;
 const TTS_TIMEOUT_MS = 22000;
 const TTS_FALLBACK_TIMEOUT_MS = 15000;
 
@@ -69,58 +72,94 @@ function rateLimited(request) {
 }
 
 async function translateText(text, source, target, key) {
-  if (source === target) return text;
+  if (source === target) {
+    return { text, model: null, fallbackAttempted: false, modelsTried: [] };
+  }
 
   const targetName = target === "en"
     ? "English"
     : "Modern Standard Arabic";
+  const models = [...new Set([TEXT_MODEL, FALLBACK_TEXT_MODEL].filter(Boolean))];
+  const attempts = [];
+  let lastStatus = 502;
+  let lastMessage = "Translation failed.";
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: `Translate this educational narration into ${targetName}.
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{
+                text: `Translate this educational narration into ${targetName}.
 Preserve all names, dates, facts and meaning.
 Return only the translation.`
-          }]
-        },
-        contents: [{
-          role: "user",
-          parts: [{ text }]
-        }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1400
+              }]
+            },
+            contents: [{
+              role: "user",
+              parts: [{ text }]
+            }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 1400
+            }
+          }),
+          signal: AbortSignal.timeout(TRANSLATION_TIMEOUT_MS)
         }
-      }),
-      signal: AbortSignal.timeout(TRANSLATION_TIMEOUT_MS)
+      );
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        lastStatus = response.status;
+        lastMessage = result.error?.message || "Translation failed.";
+        attempts.push({ model, status: lastStatus });
+        if (![404, 429, 500, 502, 503, 504].includes(lastStatus) || index === models.length - 1) break;
+        continue;
+      }
+
+      const translated = result.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || "")
+        .join("")
+        .trim();
+
+      if (!translated) {
+        lastStatus = 502;
+        lastMessage = "Gemini returned an empty translation.";
+        attempts.push({ model, status: lastStatus });
+        if (index === models.length - 1) break;
+        continue;
+      }
+
+      attempts.push({ model, status: response.status });
+      return {
+        text: translated,
+        model,
+        fallbackAttempted: index > 0,
+        modelsTried: [...new Set(attempts.map(item => item.model))]
+      };
+    } catch (error) {
+      lastStatus = error?.name === "TimeoutError" ? 504 : 502;
+      lastMessage = error?.name === "TimeoutError"
+        ? "Translation request timed out."
+        : (error?.message || "Translation network request failed.");
+      attempts.push({ model, status: lastStatus, timeout: error?.name === "TimeoutError" });
+      if (index === models.length - 1) break;
     }
-  );
-
-  const result = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const error = new Error(result.error?.message || "Translation failed.");
-    error.status = response.status;
-    throw error;
-  }
-  const translated = result.candidates?.[0]?.content?.parts
-    ?.map(part => part.text || "")
-    .join("")
-    .trim();
-
-  if (!translated) {
-    throw new Error("Empty translation.");
   }
 
-  return translated;
+  const error = new Error(lastMessage);
+  error.status = lastStatus;
+  error.fallbackAttempted = attempts.length > 1;
+  error.modelsTried = [...new Set(attempts.map(item => item.model))];
+  throw error;
 }
 
 function pcmToWavBase64(base64, sampleRate = 24000) {
@@ -226,7 +265,7 @@ async function generateSpeech(text, style, apiKey) {
         (response.ok ? "Gemini returned no audio data." : "Gemini TTS request failed.");
       attempts.push({ model, status: lastStatus });
 
-      const retryable = [429, 500, 502, 503, 504].includes(lastStatus);
+      const retryable = [404, 429, 500, 502, 503, 504].includes(lastStatus);
       if (!retryable || index === models.length - 1) break;
     } catch (error) {
       lastStatus = error?.name === "TimeoutError" ? 504 : 502;
@@ -301,15 +340,16 @@ export default async function handler(request) {
   try {
     let narration;
     try {
-      narration = await translateText(text, sourceLanguage, language, apiKey);
+      const translation = await translateText(text, sourceLanguage, language, apiKey);
+      narration = translation.text;
     } catch (error) {
       const status = Number(error?.status) ||
         (error?.name === "TimeoutError" || error?.name === "AbortError" ? 504 : 502);
       console.error("MINWAAT narration translation failed:", status, error?.message);
       return providerFailure(error?.message || "Narration translation failed.", status, {
         stage: "translation",
-        fallbackAttempted: false,
-        modelsTried: [TEXT_MODEL]
+        fallbackAttempted: Boolean(error?.fallbackAttempted),
+        modelsTried: error?.modelsTried || [TEXT_MODEL]
       });
     }
 
@@ -359,6 +399,8 @@ export default async function handler(request) {
       language,
       model: speech.model,
       fallbackAttempted: speech.fallbackAttempted,
+      translationModel: translation.model,
+      translationFallbackAttempted: translation.fallbackAttempted,
       success: true
     });
 
