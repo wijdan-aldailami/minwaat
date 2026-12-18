@@ -1,14 +1,15 @@
 const TTS_MODEL =
-  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts";
+  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
 
 const TEXT_MODEL =
   process.env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
 
 const FALLBACK_TTS_MODEL =
-  process.env.GEMINI_TTS_FALLBACK_MODEL || "gemini-3.8-flash-tts";
+  process.env.GEMINI_TTS_FALLBACK_MODEL || "gemini-3.8-flash-lite-tts";
 
-const TRANSLATION_TIMEOUT_MS = 12000;
-const TTS_TIMEOUT_MS = 17000;
+const TRANSLATION_TIMEOUT_MS = 10000;
+const TTS_TIMEOUT_MS = 22000;
+const TTS_FALLBACK_TIMEOUT_MS = 15000;
 
 const recentRequests = new Map();
 
@@ -200,7 +201,7 @@ async function generateSpeech(text, style, apiKey) {
               }
             }
           }),
-          signal: AbortSignal.timeout(TTS_TIMEOUT_MS)
+          signal: AbortSignal.timeout(index === 0 ? TTS_TIMEOUT_MS : TTS_FALLBACK_TIMEOUT_MS)
         }
       );
 
