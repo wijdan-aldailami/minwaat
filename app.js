@@ -279,7 +279,7 @@ function sourcePayload(){
   if(!$('#aiConsent').checked)throw new Error(tx('consentRequired'));
   return {text,sourceName:name,sourceType:type,url,pages:type==='pdf'?(state.pdfPages||0):0,language:state.learnLang,consent:true};
 }
-function normalizeCourse(raw,source){const bilingual=v=>typeof v==='string'?{ar:v,en:v}:v;return {id:crypto.randomUUID(),title:bilingual(raw.title||source.sourceName),subject:bilingual(raw.subject||''),level:raw.level||'',overview:bilingual(raw.overview||''),recommendation:['read','visual','video'].includes(raw.recommendation)?raw.recommendation:'read',visualType:raw.visualType||'diagram',sections:(raw.sections||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),explanation:bilingual(s.explanation),bullets:bilingual(s.bullets||[]),evidence:bilingual(s.evidence||''),pages:Array.isArray(s.pages)?s.pages:[]})),scenes:(raw.scenes||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),narration:bilingual(s.narration),visualDescription:bilingual(s.visualDescription),sourceEvidence:bilingual(s.sourceEvidence||''),visualType:s.visualType||raw.visualType||'diagram',pages:Array.isArray(s.pages)?s.pages:[]})),quiz:(raw.quiz||[]).slice(0,10).map(q=>({...q,question:bilingual(q.question),options:bilingual(q.options),concept:bilingual(q.concept),explanation:bilingual(q.explanation),pages:Array.isArray(q.pages)?q.pages:[]})),source:{name:source.sourceName,type:source.sourceType,pages:source.pages||0,url:source.url||'',language:state.learnLang,text:source.text.slice(0,24000)},generatedLanguage:state.learnLang,isDemo:false};}
+function normalizeCourse(raw,source){const bilingual=v=>typeof v==='string'?{ar:v,en:v}:v;return {id:crypto.randomUUID(),title:bilingual(raw.title||source.sourceName),subject:bilingual(raw.subject||''),level:raw.level||'',overview:bilingual(raw.overview||''),recommendation:['read','visual','video'].includes(raw.recommendation)?raw.recommendation:'read',visualType:raw.visualType||'diagram',sections:(raw.sections||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),explanation:bilingual(s.explanation),bullets:bilingual(s.bullets||[]),evidence:bilingual(s.evidence||''),pages:Array.isArray(s.pages)?s.pages:[]})),scenes:(raw.scenes||[]).slice(0,7).map(s=>({...s,title:bilingual(s.title),narration:bilingual(s.narration),visualDescription:bilingual(s.visualDescription),sourceEvidence:bilingual(s.sourceEvidence||''),visualType:s.visualType||raw.visualType||'diagram',pages:Array.isArray(s.pages)?s.pages:[]})),quiz:(raw.quiz||[]).slice(0,10).map(q=>({...q,question:bilingual(q.question),options:bilingual(q.options),concept:bilingual(q.concept),explanation:bilingual(q.explanation),pages:Array.isArray(q.pages)?q.pages:[]})),source:{name:source.sourceName,type:source.sourceType,pages:source.pages||0,url:source.url||'',language:state.learnLang,text:source.text.slice(0,24000)},generatedLanguage:state.learnLang,isDemo:false,localFallback:raw.localFallback===true};}
 async function analyzeSource(){
   let source;
   try{source=sourcePayload();}catch(e){showToast(e.message);return;}
@@ -302,9 +302,17 @@ async function analyzeSource(){
     if(source.sourceType==='pdf'){
       if(!state.file)throw new Error(tx('noText'));
       $('#busyTitle').textContent=tx('pdfVisualizing');
-      source.text=await extractPdfWithGemini(state.file,state.pdfPageTexts,(current,total)=>{
-        $('#busyText').textContent=tx('pdfOcrProgress')+' '+current+' / '+total;
-      });
+      try{
+        source.text=await extractPdfWithGemini(state.file,state.pdfPageTexts,(current,total)=>{
+          $('#busyText').textContent=tx('pdfOcrProgress')+' '+current+' / '+total;
+        });
+      }catch(ocrError){
+        const nativePages=(state.pdfPageTexts||[]).map((page,index)=>'[صفحة '+(index+1)+']\\n'+String(page||'')).join('\\n\\n');
+        if(nativePages.replace(/\\s/g,'').length<100)throw ocrError;
+        source.text=nativePages.slice(0,24000);
+        source.localOcrFallback=true;
+        showToast(state.uiLang==='ar'?'تعذرت قراءة بعض الصفحات المصوّرة؛ سأستخدم النص القابل للاستخراج فقط.':'Some scanned pages could not be read; only extractable PDF text will be used.');
+      }
       if(source.text.length<100)throw new Error(tx('pdfOcrError'));
       source.text=source.text.slice(0,24000);
     }
@@ -314,9 +322,21 @@ async function analyzeSource(){
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(source)
     });
     const payload=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(aiFailureMessage(payload,response,tx('aiError')));
-    const course=normalizeCourse(payload.course||payload,source);
-    if(course.sections.length<2||course.quiz.length<2)throw new Error(tx('aiError'));
+    const fallbackCodes=['AI_NOT_CONFIGURED','AI_PROVIDER_ERROR','AI_RATE_LIMIT','AI_TEMPORARILY_BUSY','AI_INVALID_RESPONSE'];
+    let rawCourse=payload.course||payload;
+    if(!response.ok){
+      const canFallback=source.text.length>=100&&(fallbackCodes.includes(payload.code)||response.status>=500);
+      if(!canFallback||!window.MinwaatLocalBuilder)throw new Error(aiFailureMessage(payload,response,tx('aiError')));
+      rawCourse=window.MinwaatLocalBuilder.build(source,state.learnLang);
+      showToast(state.uiLang==='ar'?'تعذر التحليل الذكي؛ جهّز مِنْواة رحلة محلية من نص المصدر دون إضافة معلومات خارجية.':'AI analysis was unavailable; MINWAAT built a local journey from the source text without adding outside facts.');
+    }
+    let course=normalizeCourse(rawCourse,source);
+    if(course.sections.length<2||course.quiz.length<2){
+      if(!course.localFallback&&source.text.length>=100&&window.MinwaatLocalBuilder){
+        course=normalizeCourse(window.MinwaatLocalBuilder.build(source,state.learnLang),source);
+        showToast(state.uiLang==='ar'?'استُخدم الوضع المحلي لأن نتيجة التحليل لم تكن مكتملة.':'Local mode was used because the analysis result was incomplete.');
+      }else throw new Error(tx('aiError'));
+    }
     setBusy(false);
     openJourney(course);
   }catch(e){
