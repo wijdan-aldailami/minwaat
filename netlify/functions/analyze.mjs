@@ -548,7 +548,7 @@ async function extractPageImages(input) {
   });
 
   if (!call.ok) {
-    const err = geminiError(call.result, call.status);
+    const err = geminiError({ ...call.result, fallbackAttempted: call.fallbackAttempted, attempts: call.attempts }, call.status);
 
     return json(
       err,
@@ -809,7 +809,7 @@ Only the supplied transcript/text is provided.
 
   if (!call.ok) {
 
-    const err = geminiError(call.result, call.status);
+    const err = geminiError({ ...call.result, fallbackAttempted: call.fallbackAttempted, attempts: call.attempts }, call.status);
 
     return json(
       err,
