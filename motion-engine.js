@@ -52,6 +52,7 @@
     if (explicit === "earth" || has(/earth structure|inner core|outer core|mantle|crust|باطن الأرض|طبقات الأرض|القشرة الأرضية|الوشاح|اللب الداخلي/)) return "earth";
     if (explicit === "map" || explicit === "battle-map" || has(/route|journey across|migration|مسار|هجرة|طريق|خريطة|معركة|حملة عسكرية/)) return "map";
     if (explicit === "timeline" || has(/timeline|chronology|historical period|الخط الزمني|التسلسل الزمني|خط زمني|تسلسل زمني|تاريخ|حقبة|عام [0-9٠-٩]/)) return "timeline";
+    if (explicit === "documentary" || explicit === "environment" || explicit === "symbolic") return "environment";
     return "diagram";
   }
 
@@ -428,6 +429,92 @@
     });
   }
 
+  function drawEnvironment(ctx, p, lang) {
+    const drift = Math.sin(p * Math.PI * 2) * 15;
+    const sky = ctx.createLinearGradient(0, 135, 0, 600);
+    sky.addColorStop(0, "#617f8a");
+    sky.addColorStop(1, "#243d47");
+    ctx.fillStyle = sky;
+    ctx.fillRect(58, 142, 1164, 480);
+
+    circle(ctx, 1030, 235, 47, "#e8c28a", "#f9e4b9", 2);
+    ctx.fillStyle = "#314a50";
+    ctx.beginPath();
+    ctx.moveTo(58, 480); ctx.lineTo(245, 270); ctx.lineTo(420, 470);
+    ctx.lineTo(625, 235); ctx.lineTo(840, 470); ctx.lineTo(1030, 300);
+    ctx.lineTo(1222, 482); ctx.lineTo(1222, 622); ctx.lineTo(58, 622);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = "#405e59";
+    ctx.beginPath();
+    ctx.moveTo(58, 520); ctx.quadraticCurveTo(300, 415, 520, 530);
+    ctx.quadraticCurveTo(790, 650, 1020, 500);
+    ctx.quadraticCurveTo(1120, 445, 1222, 500);
+    ctx.lineTo(1222, 622); ctx.lineTo(58, 622); ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = "#c3a778";
+    ctx.lineWidth = 15;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(100, 610);
+    ctx.bezierCurveTo(360, 550, 430, 620, 650, 585);
+    ctx.bezierCurveTo(865, 545, 940, 610, 1170, 565);
+    ctx.stroke();
+
+    // A faceless guide figure preserves the project's no-facial-features rule.
+    const x = 500 + drift;
+    const bounce = Math.sin(p * Math.PI * 4) * 5;
+    circle(ctx, x, 350 + bounce, 32, "#d8b18a", "#f7dfbc", 2);
+    ctx.fillStyle = "#172d39";
+    ctx.beginPath();
+    ctx.moveTo(x - 32, 385 + bounce);
+    ctx.quadraticCurveTo(x - 65, 440 + bounce, x - 48, 526);
+    ctx.lineTo(x + 48, 526);
+    ctx.quadraticCurveTo(x + 65, 440 + bounce, x + 32, 385 + bounce);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#d6b68a";
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.moveTo(x - 25, 410 + bounce);
+    ctx.lineTo(x - 72, 462 + bounce);
+    ctx.lineTo(x - 93, 438 + Math.sin(p * Math.PI * 2) * 12);
+    ctx.moveTo(x + 24, 410 + bounce);
+    ctx.lineTo(x + 70, 455 + bounce);
+    ctx.stroke();
+    ctx.strokeStyle = "#101f29";
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(x - 15, 520);
+    ctx.lineTo(x - 28, 580 + bounce);
+    ctx.moveTo(x + 15, 520);
+    ctx.lineTo(x + 35, 578 - bounce);
+    ctx.stroke();
+
+    const orbX = 835 + Math.cos(p * Math.PI * 2) * 26;
+    const orbY = 315 + Math.sin(p * Math.PI * 2) * 18;
+    circle(ctx, orbX, orbY, 39, "#e7bd7a22", "#eccb92", 2);
+    circle(ctx, orbX, orbY, 17, "#f5d89a", "#fff0c7", 2);
+    for (let i = 0; i < 3; i++) {
+      const a = p * Math.PI * 2 + i * Math.PI * 2 / 3;
+      circle(ctx, orbX + Math.cos(a) * 55, orbY + Math.sin(a) * 55, 4, "#e8c98f");
+    }
+
+    ctx.fillStyle = "#aac1b5";
+    for (let i = 0; i < 8; i++) {
+      const px = 130 + i * 145;
+      const py = 455 + Math.sin(i * 2 + p * 5) * 9;
+      ctx.strokeStyle = "#aac1b5";
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(px, py + 24); ctx.lineTo(px, py); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(px - 9, py + 7, 10, 4, -.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(px + 9, py, 10, 4, .4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = PALETTE.paper;
+    ctx.font = lang === "ar" ? "600 16px 'IBM Plex Sans Arabic'" : "600 16px 'DM Sans'";
+    ctx.textAlign = "center";
+    ctx.fillText(lang === "ar" ? "مشهد قصصي توضيحي بشخصية بلا ملامح" : "Illustrative story scene with a faceless guide", 650, 552);
+  }
+
   function drawDiagram(ctx, p, section, scene, lang) {
     const bullets = Array.isArray(section.bullets) ? section.bullets : [];
     const labels = bullets.length ? bullets.slice(0,4).map(x=>valueOf(x,lang)) : [];
@@ -481,7 +568,8 @@
     else if (type === "timeline") {
       const labels = sections.map(s=>valueOf(s.title,language)).filter(Boolean);
       drawTimeline(ctx,p,labels,language);
-    } else drawDiagram(ctx,p,section,scene,language);
+    } else if (type === "environment") drawEnvironment(ctx,p,language);
+    else drawDiagram(ctx,p,section,scene,language);
 
     const narration = valueOf(scene.narration,language);
     if (narration) {
