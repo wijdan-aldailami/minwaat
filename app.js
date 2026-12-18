@@ -170,7 +170,15 @@ function aiFailureMessage(payload,response,fallback){
   if(payload?.code==='URL_TRANSCRIPT_REQUIRED')return tx('urlNeedsTranscript');
   if(payload?.code==='URL_FETCH_FAILED')return tx('urlFetchFailed');
   if(response?.status===429||payload?.code==='AI_RATE_LIMIT')return tx('quotaError');
-  if(payload?.code==='AI_TEMPORARILY_BUSY'||(response?.status>=500))return tx('aiBusy');
+  if(payload?.code==='AI_TEMPORARILY_BUSY'||(response?.status>=500)){
+    if(payload?.fallbackAttempted){
+      const models=Array.isArray(payload.modelsTried)?[...new Set(payload.modelsTried)].join(' → '):'';
+      return state.uiLang==='ar'
+        ? 'تعذّر الاتصال بخدمة Google حتى بعد تجربة النموذج الاحتياطي. لم تُنشأ الرحلة. '+(models?'النماذج التي جُرّبت: '+models:'')
+        : 'Google did not respond, even after trying the fallback model. No journey was created. '+(models?'Models tried: '+models:'');
+    }
+    return tx('aiBusy');
+  }
   return payload?.error||fallback;
 }
 
