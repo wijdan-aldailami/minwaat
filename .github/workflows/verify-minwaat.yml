@@ -1,0 +1,53 @@
+name: Verify MINWAAT media pipeline
+
+on:
+  push:
+    branches:
+      - "fix/minwaat-media-pipeline"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check netlify/functions/analyze.mjs
+          node --check netlify/functions/narrate.mjs
+          node --check sw.js
+      - name: Validate manifest and critical pipeline wiring
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+
+          const html = fs.readFileSync('index.html', 'utf8');
+          const app = fs.readFileSync('app.js', 'utf8');
+          const analyze = fs.readFileSync('netlify/functions/analyze.mjs', 'utf8');
+          const narrate = fs.readFileSync('netlify/functions/narrate.mjs', 'utf8');
+
+          JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
+
+          const ids = [...html.matchAll(/\\bid=["']([^"']+)["']/g)].map(match => match[1]);
+          assert.equal(ids.length, new Set(ids).size, 'HTML must not contain duplicate IDs');
+
+          assert.match(app, /action:\s*'fetch_url'/, 'URL input must use the server page extractor');
+          assert.match(analyze, /input\.action === 'fetch_url'/, 'Server must route URL extraction separately');
+          assert.match(analyze, /resolvePublicIPv4/, 'URL fetching must pin a validated public IPv4 destination');
+          assert.match(analyze, /URL_TRANSCRIPT_REQUIRED/, 'Video URL limitation must be explicit');
+          assert.match(narrate, /speechMetadata:\s*\{\s*style\s*\}/, 'TTS style must be metadata, not spoken transcript');
+          assert.match(narrate, /voice:\s*"Kore"/, 'TTS must use the current Gemini 3.8 voice schema');
+          assert.match(app, /const resumePromise=audioCtx\.resume\(\);\s*const blob=await generateTTS\(\)/, 'Export must unlock audio before awaiting TTS');
+          assert.match(app, /source\.connect\(destination\)/, 'Export must attach the generated audio track');
+
+          console.log('Manifest, HTML IDs, URL extraction, TTS schema, and audiovisual export wiring passed.');
+          NODE
