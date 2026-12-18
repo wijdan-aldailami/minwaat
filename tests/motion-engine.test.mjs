@@ -64,5 +64,13 @@ for (const [title, expected] of cases) {
   assert.equal(result.type, expected);
   assert.equal(result.progress, 0.5);
 }
-assert.ok(drawCalls > 250, "Renderer must draw substantive canvas content for every scene family");
+const documentaryType = engine.classify({ title: { ar: "مشهد قصصي", en: "Story scene" }, visualType: "documentary" }, {}, {}, "ar");
+assert.equal(documentaryType, "environment");
+const documentaryCourse = {
+  title: { ar: "رحلة", en: "Journey" },
+  sections: [{ title: { ar: "المقطع", en: "Part" }, bullets: [] }],
+  scenes: [{ title: { ar: "مشهد قصصي", en: "Story scene" }, narration: { ar: "توضيح.", en: "Illustration." }, visualType: "documentary" }]
+};
+assert.equal(engine.render(canvas, 0, 0.5, documentaryCourse, "ar").type, "environment");
+assert.ok(drawCalls > 300, "Renderer must draw substantive canvas content for every scene family");
 console.log("MINWAAT Motion Engine tests passed: 11 semantic scene families classified and rendered.");
