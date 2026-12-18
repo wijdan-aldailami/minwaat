@@ -52,7 +52,7 @@ jobs:
           assert.match(analyze, /GEMINI_REQUEST_TIMEOUT_MS = 14000/, 'Journey requests must stay within a bounded Netlify execution budget');
           assert.match(narrate, /FALLBACK_TTS_MODEL/, 'Speech generation must have a fallback model');
           assert.match(narrate, /TTS_FALLBACK_TIMEOUT_MS = 15000/, 'TTS fallback must use a shorter bounded timeout');
-          assert.match(narrate, /AbortSignal\.timeout\(TTS_TIMEOUT_MS\)/, 'Speech generation must have a bounded request timeout');
+          assert.match(narrate, /AbortSignal\\.timeout\\(index === 0 \? TTS_TIMEOUT_MS : TTS_FALLBACK_TIMEOUT_MS\\)/, 'Speech generation must have bounded primary and fallback timeouts');
           assert.match(narrate, /AI_TEMPORARILY_BUSY/, 'Speech failures must return a classified diagnostic');
 
           console.log('Manifest, HTML IDs, URL extraction, TTS schema, fallbacks, bounded request budgets, and audiovisual export wiring passed.');
