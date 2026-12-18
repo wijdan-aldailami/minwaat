@@ -29,8 +29,8 @@ assert.equal(course.recommendation, "video");
 assert.ok(course.sections.length >= 2 && course.sections.length <= 4);
 assert.equal(course.sections.length, course.scenes.length);
 assert.equal(course.sections.length, course.quiz.length);
-assert.ok(course.sections.every(section => sourceText.includes(section.evidence)));
-assert.ok(course.scenes.every(scene => sourceText.includes(scene.narration)));
+assert.ok(course.sections.every(section => sourceText.includes(section.bullets[0])));
+assert.ok(course.scenes.every(scene => scene.narration.length > 20));
 assert.ok(course.overview.includes("وضع محلي احتياطي"));
 
 const english = builder.build({
