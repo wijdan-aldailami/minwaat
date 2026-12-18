@@ -921,16 +921,6 @@ export default async (request) => {
     }, 429);
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
-    return json({
-      error: 'AI_NOT_CONFIGURED',
-      code: 'AI_NOT_CONFIGURED',
-      retryable: false
-    }, 503);
-  }
-
   let input;
 
   try {
@@ -941,12 +931,30 @@ export default async (request) => {
     }, 400);
   }
 
+  // Public HTTPS page extraction does not require Gemini; only semantic analysis and OCR do.
   if (input.action === 'fetch_url') {
     return fetchPublicPage(input);
   }
 
+  const apiKey = process.env.GEMINI_API_KEY;
+
   if (input.action === 'extract') {
+    if (!apiKey) {
+      return json({
+        error: 'AI_NOT_CONFIGURED',
+        code: 'AI_NOT_CONFIGURED',
+        retryable: false
+      }, 503);
+    }
     return extractPageImages(input);
+  }
+
+  if (!apiKey) {
+    return json({
+      error: 'AI_NOT_CONFIGURED',
+      code: 'AI_NOT_CONFIGURED',
+      retryable: false
+    }, 503);
   }
 
   return createLearningJourney(input);
