@@ -257,7 +257,7 @@ jobs:
 
             calls = [];
             globalThis.fetch = async (url) => {
-              const model = String(url).match(/models\\/([^:]+):generateContent/)?.[1];
+              const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
               calls.push(model);
               if (model === 'gemini-3.8-flash') {
                 return new Response(JSON.stringify({ error: { message: 'simulated translation overload' } }), { status: 503 });
