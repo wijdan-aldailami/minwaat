@@ -51,3 +51,54 @@ jobs:
 
           console.log('Manifest, HTML IDs, URL extraction, TTS schema, and audiovisual export wiring passed.');
           NODE
+
+      - name: Smoke-test public page extraction and URL guards
+        env:
+          GEMINI_API_KEY: ci-test-placeholder
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import analyze from './netlify/functions/analyze.mjs';
+
+          async function send(body) {
+            const request = new Request('https://minwaat-ci.invalid/.netlify/functions/analyze', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body)
+            });
+            const response = await analyze(request);
+            return { status: response.status, data: await response.json() };
+          }
+
+          const page = await send({
+            action: 'fetch_url',
+            url: 'https://example.com/',
+            consent: true
+          });
+          assert.equal(page.status, 200, JSON.stringify(page.data));
+          assert.match(page.data.title, /Example Domain/i);
+          assert.ok(page.data.text.length >= 100, 'Fetched page should contain readable text');
+
+          const video = await send({
+            action: 'fetch_url',
+            url: 'https://youtu.be/example',
+            consent: true
+          });
+          assert.equal(video.data.code, 'URL_TRANSCRIPT_REQUIRED');
+
+          const privateAddress = await send({
+            action: 'fetch_url',
+            url: 'https://127.0.0.1/',
+            consent: true
+          });
+          assert.equal(privateAddress.data.code, 'URL_FETCH_FAILED');
+
+          const insecure = await send({
+            action: 'fetch_url',
+            url: 'http://example.com/',
+            consent: true
+          });
+          assert.equal(insecure.data.code, 'URL_FETCH_FAILED');
+
+          console.log('Public page fetch, YouTube transcript requirement, and private/insecure URL rejection passed.');
+          NODE
