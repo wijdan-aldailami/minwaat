@@ -339,8 +339,9 @@ export default async function handler(request) {
 
   try {
     let narration;
+    let translation;
     try {
-      const translation = await translateText(text, sourceLanguage, language, apiKey);
+      translation = await translateText(text, sourceLanguage, language, apiKey);
       narration = translation.text;
     } catch (error) {
       const status = Number(error?.status) ||
