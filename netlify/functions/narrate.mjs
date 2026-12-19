@@ -1,8 +1,18 @@
 const TTS_MODEL =
-  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts";
+  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
 
 const TEXT_MODEL =
   process.env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
+
+const FALLBACK_TEXT_MODEL =
+  process.env.GEMINI_TEXT_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+
+const FALLBACK_TTS_MODEL =
+  process.env.GEMINI_TTS_FALLBACK_MODEL || "gemini-3.8-flash-lite-tts";
+
+const TRANSLATION_TIMEOUT_MS = 8000;
+const TTS_TIMEOUT_MS = 22000;
+const TTS_FALLBACK_TIMEOUT_MS = 15000;
 
 const recentRequests = new Map();
 
@@ -16,7 +26,7 @@ function json(data, status = 200) {
   });
 }
 
-function providerFailure(message, status = 502) {
+function providerFailure(message, status = 502, diagnostics = {}) {
   let code = "AI_PROVIDER_ERROR";
   let httpStatus = 502;
   let retryable = false;
@@ -37,7 +47,9 @@ function providerFailure(message, status = 502) {
   return json({
     error: message || "The AI provider could not complete the request.",
     code,
-    retryable
+    providerStatus: status,
+    retryable,
+    ...diagnostics
   }, httpStatus);
 }
 
@@ -60,58 +72,94 @@ function rateLimited(request) {
 }
 
 async function translateText(text, source, target, key) {
-  if (source === target) return text;
+  if (source === target) {
+    return { text, model: null, fallbackAttempted: false, modelsTried: [] };
+  }
 
   const targetName = target === "en"
     ? "English"
     : "Modern Standard Arabic";
+  const models = [...new Set([TEXT_MODEL, FALLBACK_TEXT_MODEL].filter(Boolean))];
+  const attempts = [];
+  let lastStatus = 502;
+  let lastMessage = "Translation failed.";
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: `Translate this educational narration into ${targetName}.
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{
+                text: `Translate this educational narration into ${targetName}.
 Preserve all names, dates, facts and meaning.
 Return only the translation.`
-          }]
-        },
-        contents: [{
-          role: "user",
-          parts: [{ text }]
-        }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1400
+              }]
+            },
+            contents: [{
+              role: "user",
+              parts: [{ text }]
+            }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 1400
+            }
+          }),
+          signal: AbortSignal.timeout(TRANSLATION_TIMEOUT_MS)
         }
-      }),
-      signal: AbortSignal.timeout(25000)
+      );
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        lastStatus = response.status;
+        lastMessage = result.error?.message || "Translation failed.";
+        attempts.push({ model, status: lastStatus });
+        if (![404, 429, 500, 502, 503, 504].includes(lastStatus) || index === models.length - 1) break;
+        continue;
+      }
+
+      const translated = result.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || "")
+        .join("")
+        .trim();
+
+      if (!translated) {
+        lastStatus = 502;
+        lastMessage = "Gemini returned an empty translation.";
+        attempts.push({ model, status: lastStatus });
+        if (index === models.length - 1) break;
+        continue;
+      }
+
+      attempts.push({ model, status: response.status });
+      return {
+        text: translated,
+        model,
+        fallbackAttempted: index > 0,
+        modelsTried: [...new Set(attempts.map(item => item.model))]
+      };
+    } catch (error) {
+      lastStatus = error?.name === "TimeoutError" ? 504 : 502;
+      lastMessage = error?.name === "TimeoutError"
+        ? "Translation request timed out."
+        : (error?.message || "Translation network request failed.");
+      attempts.push({ model, status: lastStatus, timeout: error?.name === "TimeoutError" });
+      if (index === models.length - 1) break;
     }
-  );
-
-  const result = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const error = new Error(result.error?.message || "Translation failed.");
-    error.status = response.status;
-    throw error;
-  }
-  const translated = result.candidates?.[0]?.content?.parts
-    ?.map(part => part.text || "")
-    .join("")
-    .trim();
-
-  if (!translated) {
-    throw new Error("Empty translation.");
   }
 
-  return translated;
+  const error = new Error(lastMessage);
+  error.status = lastStatus;
+  error.fallbackAttempted = attempts.length > 1;
+  error.modelsTried = [...new Set(attempts.map(item => item.model))];
+  throw error;
 }
 
 function pcmToWavBase64(base64, sampleRate = 24000) {
@@ -159,13 +207,97 @@ function pcmToWavBase64(base64, sampleRate = 24000) {
   return btoa(result);
 }
 
+async function generateSpeech(text, style, apiKey) {
+  const models = [...new Set([TTS_MODEL, FALLBACK_TTS_MODEL].filter(Boolean))];
+  const attempts = [];
+  let lastStatus = 502;
+  let lastMessage = "The speech model did not return audio.";
+
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text,
+                speechMetadata: { style }
+              }]
+            }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  voice: "Kore"
+                }
+              }
+            }
+          }),
+          signal: AbortSignal.timeout(index === 0 ? TTS_TIMEOUT_MS : TTS_FALLBACK_TIMEOUT_MS)
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+      const audioPart = response.ok
+        ? result.candidates?.[0]?.content?.parts?.find(part => part.inlineData?.data)
+        : null;
+
+      if (response.ok && audioPart) {
+        attempts.push({ model, status: response.status });
+        return {
+          audio: audioPart.inlineData.data,
+          mime: audioPart.inlineData.mimeType || "",
+          model,
+          fallbackAttempted: index > 0,
+          attempts
+        };
+      }
+
+      lastStatus = response.ok ? 502 : response.status;
+      lastMessage = result.error?.message ||
+        (response.ok ? "Gemini returned no audio data." : "Gemini TTS request failed.");
+      attempts.push({ model, status: lastStatus });
+
+      const retryable = [404, 429, 500, 502, 503, 504].includes(lastStatus);
+      if (!retryable || index === models.length - 1) break;
+    } catch (error) {
+      lastStatus = error?.name === "TimeoutError" ? 504 : 502;
+      lastMessage = error?.name === "TimeoutError"
+        ? "Gemini TTS request timed out."
+        : (error?.message || "Gemini TTS network request failed.");
+      attempts.push({ model, status: lastStatus, timeout: error?.name === "TimeoutError" });
+
+      if (index === models.length - 1) break;
+    }
+  }
+
+  const error = new Error(lastMessage);
+  error.status = lastStatus;
+  error.stage = "speech-generation";
+  error.fallbackAttempted = attempts.length > 1;
+  error.modelsTried = [...new Set(attempts.map(item => item.model))];
+  error.attempts = attempts;
+  throw error;
+}
+
 export default async function handler(request) {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
 
   if (rateLimited(request)) {
-    return json({ error: "Rate limit reached." }, 429);
+    return json({
+      error: "MINWAAT narration request limit reached. Please wait ten minutes before trying again.",
+      code: "APP_RATE_LIMIT",
+      retryable: true
+    }, 429);
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -206,65 +338,45 @@ export default async function handler(request) {
   }
 
   try {
-    const narration = await translateText(
-      text,
-      sourceLanguage,
-      language,
-      apiKey
-    );
+    let narration;
+    let translation;
+    try {
+      translation = await translateText(text, sourceLanguage, language, apiKey);
+      narration = translation.text;
+    } catch (error) {
+      const status = Number(error?.status) ||
+        (error?.name === "TimeoutError" || error?.name === "AbortError" ? 504 : 502);
+      console.error("MINWAAT narration translation failed:", status, error?.message);
+      return providerFailure(error?.message || "Narration translation failed.", status, {
+        stage: "translation",
+        fallbackAttempted: Boolean(error?.fallbackAttempted),
+        modelsTried: error?.modelsTried || [TEXT_MODEL]
+      });
+    }
 
     const style = language === "ar"
       ? "Speak in clear Modern Standard Arabic. Use a warm, professional educational documentary voice. Speak naturally and pronounce Arabic words correctly. Read the exact text without adding information."
       : "Speak in clear English. Use a warm, professional educational documentary voice. Speak naturally and read the exact text without adding information.";
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: `${style}\n\nNarration:\n${narration}`
-            }]
-          }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: "Kore"
-                }
-              }
-            }
-          }
-        }),
-        signal: AbortSignal.timeout(25000)
-      }
-    );
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      console.error("Gemini TTS error:", response.status, result.error?.message);
-      return providerFailure(result.error?.message || "TTS generation failed.", response.status);
+    let speech;
+    try {
+      speech = await generateSpeech(narration, style, apiKey);
+    } catch (error) {
+      const status = Number(error?.status) || 502;
+      console.error("MINWAAT speech generation failed:", JSON.stringify({
+        status,
+        modelsTried: error?.modelsTried || [],
+        message: error?.message || "Unknown TTS error"
+      }));
+      return providerFailure(error?.message || "TTS generation failed.", status, {
+        stage: "speech-generation",
+        fallbackAttempted: Boolean(error?.fallbackAttempted),
+        modelsTried: error?.modelsTried || []
+      });
     }
 
-    const audioPart = result.candidates?.[0]?.content?.parts
-      ?.find(part => part.inlineData?.data);
-
-    if (!audioPart) {
-      return json({
-        error: "Gemini returned no audio data."
-      }, 502);
-    }
-
-    const audio = audioPart.inlineData.data;
-    const mime = audioPart.inlineData.mimeType || "";
-
+    const audio = speech.audio;
+    const mime = speech.mime || "";
     let audioBase64;
     let mimeType;
 
@@ -274,19 +386,22 @@ export default async function handler(request) {
     } else {
       const rate = mime.match(/rate=(\d+)/i);
       const sampleRate = rate ? Number(rate[1]) : 24000;
-
       audioBase64 = pcmToWavBase64(audio, sampleRate);
       mimeType = "audio/wav";
     }
 
     if (audioBase64.length > 5500000) {
-      return json({ error: "Audio file is too large." }, 413);
+      return json({ error: "Audio file is too large.", code: "AUDIO_TOO_LARGE" }, 413);
     }
 
     return json({
       audioBase64,
       mimeType,
       language,
+      model: speech.model,
+      fallbackAttempted: speech.fallbackAttempted,
+      translationModel: translation.model,
+      translationFallbackAttempted: translation.fallbackAttempted,
       success: true
     });
 
@@ -294,6 +409,8 @@ export default async function handler(request) {
     console.error("MINWAAT narration error:", error);
     const status = Number(error?.status) ||
       (error?.name === "TimeoutError" || error?.name === "AbortError" ? 504 : 502);
-    return providerFailure(error?.message || "Narration generation failed.", status);
+    return providerFailure(error?.message || "Narration generation failed.", status, {
+      stage: "audio-packaging"
+    });
   }
     }
