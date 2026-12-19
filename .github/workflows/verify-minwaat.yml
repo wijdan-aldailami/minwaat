@@ -71,7 +71,11 @@ jobs:
           assert.match(analyze, /generationConfig\.responseFormat = \{\s*text: \{ mimeType: 'APPLICATION_JSON' \}/, 'Gemini 3.5 fallback must use its JSON MIME schema');
           assert.match(app, /extractPdfWithLocalOcr/, 'Scanned PDF processing must have a device-local OCR fallback');
           assert.match(app, /ara\+eng/, 'Local OCR must support Arabic and English');
-          assert.match(app, /minwaat-pro-v5|local-journey/, 'App bundle should include current local modules');
+          assert.match(app, /state\.file=f;setSourceMode\('pdf'\)/, 'Selecting a PDF must select PDF source mode');
+          assert.match(app, /const safeTitle=source\.sourceType==='pdf'\?\(source\.sourceName\|\|raw\.title\)/, 'PDF title must stay anchored to the original file name');
+          assert.match(app, /Scanned-page OCR was unavailable/, 'Mixed PDFs must retain native text if local OCR cannot load');
+          assert.match(sw, /minwaat-pro-v5/, 'Service worker must use the current cache version');
+          assert.match(sw, /local-journey\.js/, 'Service worker must cache the local journey builder');
           assert.match(narrate, /FALLBACK_TTS_MODEL/, 'Speech generation must have a fallback model');
           assert.match(narrate, /FALLBACK_TEXT_MODEL/, 'Narration translation must have a fallback model');
           assert.match(narrate, /TRANSLATION_TIMEOUT_MS = 8000/, 'Translation must use a bounded request timeout');
