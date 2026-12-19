@@ -385,26 +385,29 @@ async function analyzeSource(){
         });
       }catch(ocrError){
         const nativePages=(state.pdfPageTexts||[]).map((page,index)=>'[صفحة '+(index+1)+']\n'+String(page||'')).join('\n\n');
-        if(nativePages.replace(/\s/g,'').length>=100){
-          source.text=nativePages.slice(0,24000);
+        try{
+          // Retry unreadable/scanned pages locally, even when other pages had selectable text.
+          source.text=await extractPdfWithLocalOcr(state.file,state.pdfPageTexts,(current,total,phase)=>{
+            $('#busyText').textContent=phase==='ocr'
+              ? (state.uiLang==='ar'?'القراءة المحلية للصفحات المصوّرة':'Reading scanned pages locally')+' '+Math.round(current*100)+'%'
+              : (state.uiLang==='ar'?'قراءة الصفحة':'Reading page')+' '+current+' / '+total;
+          });
           source.localOcrFallback=true;
-          showToast(state.uiLang==='ar'?'تعذرت قراءة بعض الصفحات المصوّرة؛ استخدمت النص الأصلي القابل للاستخراج فقط.':'Some scanned pages could not be read; only selectable PDF text was used.');
-        }else{
-          try{
-            source.text=await extractPdfWithLocalOcr(state.file,state.pdfPageTexts,(current,total,phase)=>{
-              $('#busyText').textContent=phase==='ocr'
-                ? (state.uiLang==='ar'?'القراءة المحلية للصفحات المصوّرة':'Reading scanned pages locally')+' '+Math.round(current*100)+'%'
-                : (state.uiLang==='ar'?'قراءة الصفحة':'Reading page')+' '+current+' / '+total;
-            });
+          showToast(state.uiLang==='ar'
+            ?'تعذرت خدمة قراءة PDF الخارجية؛ استخرج مِنْواة الصفحات المصوّرة محلياً على جهازك.'
+            :'Remote PDF reading failed; MINWAAT OCR-read the scanned pages locally on your device.');
+        }catch(localOcrError){
+          console.error('MINWAAT local PDF OCR failed:',localOcrError);
+          if(nativePages.replace(/\s/g,'').length>=100){
+            source.text=nativePages.slice(0,24000);
             source.localOcrFallback=true;
             showToast(state.uiLang==='ar'
-              ?'تعذرت خدمة قراءة PDF الخارجية؛ استخرج مِنْواة النص محلياً على جهازك.'
-              :'Remote PDF reading failed; MINWAAT extracted the text locally on your device.');
-          }catch(localOcrError){
-            console.error('MINWAAT local PDF OCR failed:',localOcrError);
+              ?'تعذرت قراءة بعض الصفحات المصوّرة؛ استخدمت النص الأصلي القابل للاستخراج فقط.'
+              :'Scanned-page OCR was unavailable; only selectable PDF text was used.');
+          }else{
             throw new Error(state.uiLang==='ar'
-              ?'تعذرت قراءة النص من هذا الملف. تأكدي من وضوح الصفحات واتصال الإنترنت لأول تنزيل لمحرك القراءة المحلي.'
-              :'This PDF could not be read. Check page clarity and the internet connection needed for the first local OCR download.');
+              ?'تعذرت قراءة النص من هذا الملف. تحققي من وضوح الصفحات واتصال الإنترنت لأول تنزيل لمحرك القراءة المحلي.'
+              :'This PDF could not be read. Check page clarity and the internet connection required for the first local OCR download.');
           }
         }
       }
