@@ -1,4 +1,4 @@
-const CACHE = 'minwaat-pro-v4';
+const CACHE = 'minwaat-pro-v5';
 const CORE = ['./', './index.html', './styles.css', './app.js', './motion-engine.js', './local-journey.js', './manifest.webmanifest', './assets/minwaat-symbol.png', './assets/app-icon-192.png', './assets/app-icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(
   caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting())

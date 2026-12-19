@@ -261,6 +261,18 @@ async function fetchPublicPage(input) {
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
 const GEMINI_REQUEST_TIMEOUT_MS = 14000;
 
+function bodyForGeminiModel(body, model) {
+  if (!model.startsWith('gemini-3.5-')) return body;
+  const generationConfig = { ...(body.generationConfig || {}) };
+  if (String(generationConfig.responseMimeType || '').toLowerCase() === 'application/json') {
+    delete generationConfig.responseMimeType;
+    generationConfig.responseFormat = {
+      text: { mimeType: 'APPLICATION_JSON' }
+    };
+  }
+  return { ...body, generationConfig };
+}
+
 async function callGemini(body) {
   const models = [...new Set([MODEL, FALLBACK_MODEL].filter(Boolean))];
   let lastResult = {};
@@ -287,7 +299,7 @@ async function callGemini(body) {
               'Content-Type': 'application/json',
               'x-goog-api-key': process.env.GEMINI_API_KEY
             },
-            body: JSON.stringify(body),
+            body: JSON.stringify(bodyForGeminiModel(body, model)),
             signal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS)
           }
         );
@@ -308,7 +320,13 @@ async function callGemini(body) {
           };
         }
 
-        const retryable = [404, 429, 500, 502, 503, 504].includes(response.status);
+        const providerMessage = String(lastResult?.error?.message || '');
+        const invalidArgumentCanFallback = response.status === 400 &&
+          /INVALID_ARGUMENT|unsupported|not supported|unknown field|generationconfig|responseformat|schema/i.test(
+            providerMessage + ' ' + String(lastResult?.error?.status || '')
+          );
+        const retryable = [404, 429, 500, 502, 503, 504].includes(response.status) ||
+          invalidArgumentCanFallback;
         if (!retryable) {
           return {
             ok: false, status: lastStatus, result: lastResult,

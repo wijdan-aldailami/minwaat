@@ -125,6 +125,82 @@ async function loadPdfJs(){
   return pdfjs;
 }
 
+let minwaatTesseractPromise=null;
+async function loadLocalOcr(){
+  if(window.Tesseract?.createWorker)return window.Tesseract;
+  if(!minwaatTesseractPromise){
+    minwaatTesseractPromise=new Promise((resolve,reject)=>{
+      let script=document.querySelector('script[data-minwaat-tesseract]');
+      if(script)script.remove();
+      script=document.createElement('script');
+        script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+        script.async=true;
+      script.dataset.minwaatTesseract='1';
+      const timer=setTimeout(()=>reject(new Error('LOCAL_OCR_LOAD_TIMEOUT')),45000);
+      script.addEventListener('load',()=>{
+        clearTimeout(timer);
+        if(window.Tesseract?.createWorker)resolve(window.Tesseract);
+        else reject(new Error('LOCAL_OCR_LIBRARY_UNAVAILABLE'));
+      },{once:true});
+      script.addEventListener('error',()=>{
+        clearTimeout(timer);
+        reject(new Error('LOCAL_OCR_CDN_UNAVAILABLE'));
+      },{once:true});
+      document.head.appendChild(script);
+      if(window.Tesseract?.createWorker){
+        clearTimeout(timer);
+        resolve(window.Tesseract);
+      }
+    }).catch(error=>{
+      minwaatTesseractPromise=null;
+      throw error;
+    });
+  }
+  return minwaatTesseractPromise;
+}
+
+async function extractPdfWithLocalOcr(file,pageTexts,onProgress){
+  const Tesseract=await loadLocalOcr();
+  const pdfjs=await loadPdfJs();
+  const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+  if(pdf.numPages>24)throw new Error(tx('pdfMaxPages'));
+  let worker=null;
+  const extracted=[];
+  try{
+    worker=await Tesseract.createWorker('ara+eng',1,{
+      workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js',
+      langPath:'https://tessdata.projectnaptha.com/4.0.0',
+      corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.0.0',
+      logger:message=>{
+        if(message?.status==='recognizing text'&&onProgress){
+          onProgress(message.progress||0,pdf.numPages,'ocr');
+        }
+      }
+    });
+    for(let n=1;n<=pdf.numPages;n++){
+      if(onProgress)onProgress(n,pdf.numPages,'page');
+      const native=String(pageTexts?.[n-1]||'').trim();
+      if(native.length>=80){
+        extracted.push('[صفحة '+n+']\n'+native);
+        continue;
+      }
+      const page=await pdf.getPage(n);
+      let image='';
+      try{image=await renderPdfPageJpeg(page);}
+      finally{page.cleanup();}
+      if(!image)continue;
+      const result=await worker.recognize('data:image/jpeg;base64,'+image);
+      const text=String(result?.data?.text||'').replace(/[ \t]+/g,' ').trim();
+      if(text.length>=15)extracted.push('[صفحة '+n+' — نص مستخرج محلياً وقد يحتاج إلى مراجعة]\n'+text);
+    }
+  }finally{
+    if(worker){try{await worker.terminate();}catch{}}
+  }
+  const output=extracted.join('\n\n').slice(0,24000);
+  if(output.replace(/\s/g,'').length<100)throw new Error('LOCAL_OCR_NO_READABLE_TEXT');
+  return output;
+}
+
 async function extractPdf(file){
   if(file.size>8*1024*1024)throw new Error(tx('fileTooLarge'));
   if(file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf'))throw new Error(tx('pdfOnly'));
@@ -188,7 +264,8 @@ function aiFailureMessage(payload,response,fallback){
     return (ar?'تعذّر إكمال طلب الذكاء الاصطناعي بعد المحاولات المحدودة. ':'The AI request failed after bounded retries. ')+detail;
   }
   if(code==='AI_PROVIDER_ERROR'){
-    return (ar?'رفض مزوّد الذكاء الاصطناعي الطلب. ':'The AI provider rejected the request. ')+[status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
+    const detail=[models?'النماذج: '+models:'',status?'HTTP '+status:'',reason].filter(Boolean).join(' · ');
+    return (ar?'رفض مزوّد الذكاء الاصطناعي الطلب. ':'The AI provider rejected the request. ')+detail;
   }
   if(response?.status>=500){
     const message=ar
@@ -308,10 +385,31 @@ async function analyzeSource(){
         });
       }catch(ocrError){
         const nativePages=(state.pdfPageTexts||[]).map((page,index)=>'[صفحة '+(index+1)+']\n'+String(page||'')).join('\n\n');
-        if(nativePages.replace(/\s/g,'').length<100)throw ocrError;
-        source.text=nativePages.slice(0,24000);
-        source.localOcrFallback=true;
-        showToast(state.uiLang==='ar'?'تعذرت قراءة بعض الصفحات المصوّرة؛ سأستخدم النص القابل للاستخراج فقط.':'Some scanned pages could not be read; only extractable PDF text will be used.');
+        try{
+          // Retry unreadable/scanned pages locally, even when other pages had selectable text.
+          source.text=await extractPdfWithLocalOcr(state.file,state.pdfPageTexts,(current,total,phase)=>{
+            $('#busyText').textContent=phase==='ocr'
+              ? (state.uiLang==='ar'?'القراءة المحلية للصفحات المصوّرة':'Reading scanned pages locally')+' '+Math.round(current*100)+'%'
+              : (state.uiLang==='ar'?'قراءة الصفحة':'Reading page')+' '+current+' / '+total;
+          });
+          source.localOcrFallback=true;
+          showToast(state.uiLang==='ar'
+            ?'تعذرت خدمة قراءة PDF الخارجية؛ استخرج مِنْواة الصفحات المصوّرة محلياً على جهازك.'
+            :'Remote PDF reading failed; MINWAAT OCR-read the scanned pages locally on your device.');
+        }catch(localOcrError){
+          console.error('MINWAAT local PDF OCR failed:',localOcrError);
+          if(nativePages.replace(/\s/g,'').length>=100){
+            source.text=nativePages.slice(0,24000);
+            source.localOcrFallback=true;
+            showToast(state.uiLang==='ar'
+              ?'تعذرت قراءة بعض الصفحات المصوّرة؛ استخدمت النص الأصلي القابل للاستخراج فقط.'
+              :'Scanned-page OCR was unavailable; only selectable PDF text was used.');
+          }else{
+            throw new Error(state.uiLang==='ar'
+              ?'تعذرت قراءة النص من هذا الملف. تحققي من وضوح الصفحات واتصال الإنترنت لأول تنزيل لمحرك القراءة المحلي.'
+              :'This PDF could not be read. Check page clarity and the internet connection required for the first local OCR download.');
+          }
+        }
       }
       if(source.text.length<100)throw new Error(tx('pdfOcrError'));
       source.text=source.text.slice(0,24000);
@@ -640,7 +738,7 @@ $$('[data-nav]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.nav==='
 $$('[data-view]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();switchView(b.dataset.view);}));
 $$('[data-source]').forEach(b=>b.addEventListener('click',()=>setSourceMode(b.dataset.source)));
 $$('[data-language]').forEach(b=>b.addEventListener('click',()=>setLearnLanguage(b.dataset.language)));
-$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPageTexts=result.pageTexts;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfLoaded')} (${result.pages} ${tx('pages')}).`; }catch(err){state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
+$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;setSourceMode('pdf');state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPageTexts=result.pageTexts;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfLoaded')} (${result.pages} ${tx('pages')}).`; }catch(err){state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
 $('#removeFile').addEventListener('click',()=>{state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfInput').value='';$('#fileRow').hidden=true;$('#dropArea').style.display='flex';$('#pdfStatus').textContent='';});
 $('#dropArea').addEventListener('dragover',e=>{e.preventDefault();$('#dropArea').classList.add('dragover');});$('#dropArea').addEventListener('dragleave',()=>$('#dropArea').classList.remove('dragover'));$('#dropArea').addEventListener('drop',e=>{e.preventDefault();$('#dropArea').classList.remove('dragover');const f=e.dataTransfer.files?.[0];if(f){const dt=new DataTransfer();dt.items.add(f);$('#pdfInput').files=dt.files;$('#pdfInput').dispatchEvent(new Event('change'));}});
 $('#sourceText').addEventListener('input',()=>$('#charCount').textContent=`${$('#sourceText').value.length.toLocaleString()} / 24,000`);

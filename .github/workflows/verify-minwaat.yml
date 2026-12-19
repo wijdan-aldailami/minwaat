@@ -68,13 +68,21 @@ jobs:
           assert.match(app, /const resumePromise=audioCtx\.resume\(\);\s*const blob=await generateTTS\(\)/, 'Export must unlock audio before awaiting TTS');
           assert.match(app, /source\.connect\(destination\)/, 'Export must attach the generated audio track');
           assert.match(analyze, /GEMINI_REQUEST_TIMEOUT_MS = 14000/, 'Journey requests must stay within a bounded Netlify execution budget');
+          assert.match(analyze, /generationConfig\.responseFormat = \{\s*text: \{ mimeType: 'APPLICATION_JSON' \}/, 'Gemini 3.5 fallback must use its JSON MIME schema');
+          assert.match(app, /extractPdfWithLocalOcr/, 'Scanned PDF processing must have a device-local OCR fallback');
+          assert.match(app, /ara\+eng/, 'Local OCR must support Arabic and English');
+          assert.match(app, /state\.file=f;setSourceMode\('pdf'\)/, 'Selecting a PDF must select PDF source mode');
+          assert.match(app, /const safeTitle=source\.sourceType==='pdf'\?\(source\.sourceName\|\|raw\.title\)/, 'PDF title must stay anchored to the original file name');
+          assert.match(app, /Scanned-page OCR was unavailable/, 'Mixed PDFs must retain native text if local OCR cannot load');
+          assert.match(sw, /minwaat-pro-v5/, 'Service worker must use the current cache version');
+          assert.match(sw, /local-journey\.js/, 'Service worker must cache the local journey builder');
           assert.match(narrate, /FALLBACK_TTS_MODEL/, 'Speech generation must have a fallback model');
           assert.match(narrate, /FALLBACK_TEXT_MODEL/, 'Narration translation must have a fallback model');
           assert.match(narrate, /TRANSLATION_TIMEOUT_MS = 8000/, 'Translation must use a bounded request timeout');
           assert.match(narrate, /TTS_FALLBACK_TIMEOUT_MS = 15000/, 'TTS fallback must use a shorter bounded timeout');
           assert.match(narrate, /AbortSignal\.timeout\(index === 0 \? TTS_TIMEOUT_MS : TTS_FALLBACK_TIMEOUT_MS\)/, 'Speech generation must have bounded primary and fallback timeouts');
           assert.match(narrate, /AI_TEMPORARILY_BUSY/, 'Speech failures must return a classified diagnostic');
-          assert.match(sw, /minwaat-pro-v4/, 'Service-worker cache must be versioned to invalidate stale application files');
+          assert.match(sw, /minwaat-pro-v5/, 'Service-worker cache must be versioned to invalidate stale application files');
           assert.match(sw, /self\.skipWaiting\(\)/, 'Updated service worker must activate without waiting for old tabs to close');
           assert.match(sw, /self\.clients\.claim\(\)/, 'Updated service worker must claim open clients');
 
@@ -198,6 +206,27 @@ jobs:
             assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
             assert.equal(recovered.data.model, 'gemini-3.5-flash-lite');
             assert.equal(recovered.data.fallbackAttempted, true);
+            assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+
+            calls = [];
+            const bodies = [];
+            globalThis.fetch = async (url, options) => {
+              const model = String(url).match(/models\/([^:]+):generateContent/)?.[1];
+              calls.push(model);
+              bodies.push(JSON.parse(options.body));
+              if (model === 'gemini-3.8-flash') {
+                return new Response(JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'Unsupported generationConfig.responseMimeType for this model.' } }), { status: 400 });
+              }
+              return new Response(JSON.stringify({
+                candidates: [{ content: { parts: [{ text: JSON.stringify(course) }] } }]
+              }), { status: 200 });
+            };
+            const schemaRecovered = await invoke('192.0.2.105');
+            assert.equal(schemaRecovered.status, 200, JSON.stringify(schemaRecovered.data));
+            assert.equal(schemaRecovered.data.model, 'gemini-3.5-flash-lite');
+            assert.equal(schemaRecovered.data.fallbackAttempted, true);
+            assert.equal(bodies[1].generationConfig.responseFormat.text.mimeType, 'APPLICATION_JSON');
+            assert.equal('responseMimeType' in bodies[1].generationConfig, false);
             assert.deepEqual(calls, ['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
 
             calls = [];
