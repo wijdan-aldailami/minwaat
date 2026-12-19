@@ -262,7 +262,7 @@ function sourcePayload(){
   if(type==='pdf'){
     if(!state.file)throw new Error(tx('noText'));
     text=state.extractedText||'';
-    name=state.file.name.replace(/\\.pdf$/i,'').trim()||state.file.name;
+    name=state.file.name.replace(/\.pdf$/i,'').trim()||state.file.name;
   }else if(type==='text'){
     text=$('#sourceText').value.trim();
     name=state.uiLang==='ar'?'نص مضاف يدوياً':'Pasted lesson';
