@@ -131,13 +131,11 @@ async function loadLocalOcr(){
   if(!minwaatTesseractPromise){
     minwaatTesseractPromise=new Promise((resolve,reject)=>{
       let script=document.querySelector('script[data-minwaat-tesseract]');
-      if(!script){
-        script=document.createElement('script');
+      if(script)script.remove();
+      script=document.createElement('script');
         script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
         script.async=true;
-        script.dataset.minwaatTesseract='1';
-        document.head.appendChild(script);
-      }
+      script.dataset.minwaatTesseract='1';
       const timer=setTimeout(()=>reject(new Error('LOCAL_OCR_LOAD_TIMEOUT')),45000);
       script.addEventListener('load',()=>{
         clearTimeout(timer);
@@ -148,6 +146,7 @@ async function loadLocalOcr(){
         clearTimeout(timer);
         reject(new Error('LOCAL_OCR_CDN_UNAVAILABLE'));
       },{once:true});
+      document.head.appendChild(script);
       if(window.Tesseract?.createWorker){
         clearTimeout(timer);
         resolve(window.Tesseract);
@@ -736,7 +735,7 @@ $$('[data-nav]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.nav==='
 $$('[data-view]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();switchView(b.dataset.view);}));
 $$('[data-source]').forEach(b=>b.addEventListener('click',()=>setSourceMode(b.dataset.source)));
 $$('[data-language]').forEach(b=>b.addEventListener('click',()=>setLearnLanguage(b.dataset.language)));
-$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPageTexts=result.pageTexts;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfLoaded')} (${result.pages} ${tx('pages')}).`; }catch(err){state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
+$('#pdfInput').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;state.file=f;setSourceMode('pdf');state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#fileName').textContent=f.name;$('#fileRow').hidden=false;$('#dropArea').style.display='none';$('#pdfStatus').textContent=tx('pdfExtracting');try{const result=await extractPdf(f);state.extractedText=result.text;state.pdfPageTexts=result.pageTexts;state.pdfPages=result.pages;$('#pdfStatus').textContent=`${tx('pdfLoaded')} (${result.pages} ${tx('pages')}).`; }catch(err){state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfStatus').textContent=err.message||tx('pdfReadError');$('#fileRow').hidden=true;$('#dropArea').style.display='flex';}});
 $('#removeFile').addEventListener('click',()=>{state.file=null;state.extractedText='';state.pdfPageTexts=[];state.pdfPages=0;$('#pdfInput').value='';$('#fileRow').hidden=true;$('#dropArea').style.display='flex';$('#pdfStatus').textContent='';});
 $('#dropArea').addEventListener('dragover',e=>{e.preventDefault();$('#dropArea').classList.add('dragover');});$('#dropArea').addEventListener('dragleave',()=>$('#dropArea').classList.remove('dragover'));$('#dropArea').addEventListener('drop',e=>{e.preventDefault();$('#dropArea').classList.remove('dragover');const f=e.dataTransfer.files?.[0];if(f){const dt=new DataTransfer();dt.items.add(f);$('#pdfInput').files=dt.files;$('#pdfInput').dispatchEvent(new Event('change'));}});
 $('#sourceText').addEventListener('input',()=>$('#charCount').textContent=`${$('#sourceText').value.length.toLocaleString()} / 24,000`);
